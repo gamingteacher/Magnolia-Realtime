@@ -6,6 +6,7 @@
 
 use super::graph_refi::collect_graphs;
 use super::survey_refi::survey_to_refi;
+use super::tag_variables::TagVariables;
 use super::transcript_refi::is_transcript_coding;
 use crate::util::{
     get_arr, get_f64, get_nonempty, get_str, has, js_num_to_string, js_round, js_to_string, truthy,
@@ -44,27 +45,12 @@ pub fn codes_xml(codes: &[Value]) -> Vec<El> {
 }
 
 fn serialize_coding(c: &Value) -> El {
-    El::new("Coding")
-        .attr("guid", get_str(c, "guid").unwrap_or(""))
-        .attr_maybe("creatingUser", c.get("creatingUser"))
-        .attr_maybe("creationDateTime", c.get("creationDateTime"))
-        .child(El::new("CodeRef").attr("targetGUID", get_str(c, "codeGuid").unwrap_or("")))
-}
-
-trait AttrMaybe {
-    fn attr_maybe(self, key: &str, v: Option<&Value>) -> Self;
-}
-
-impl AttrMaybe for El {
-    /// fast-xml-parser dropped `undefined` attributes but stringified any
-    /// other value; mirror that for attributes the TS set unconditionally.
-    fn attr_maybe(self, key: &str, v: Option<&Value>) -> Self {
-        match v {
-            None => self,
-            Some(Value::Null) => self.attr(key, "null"),
-            Some(v) => self.attr(key, js_to_string(v)),
-        }
-    }
+    let mut el = El::new("Coding").attr("guid", get_str(c, "guid").unwrap_or(""));
+    // Both are optional; an empty one isn't a valid GUID or date (a file
+    // from another tool may have codings without them), so it's left out.
+    el.set_opt("creatingUser", get_nonempty(c, "creatingUser"));
+    el.set_opt("creationDateTime", get_nonempty(c, "creationDateTime"));
+    el.child(El::new("CodeRef").attr("targetGUID", get_str(c, "codeGuid").unwrap_or("")))
 }
 
 fn audit(el: &mut El, v: &Value) {
@@ -175,16 +161,17 @@ fn serialize_picture_selection(sel: &Value) -> Option<El> {
     Some(el)
 }
 
-/// Only a pure timeline coding becomes a `<VideoSelection>`; transcript-text
-/// codings ride solely in their `<TranscriptSelection>` (emitting both makes
-/// Atlas drop the code from the transcript text on round-trip).
-fn serialize_video_selection(sel: &Value) -> Option<El> {
+/// Only a pure timeline coding becomes a `<VideoSelection>` /
+/// `<AudioSelection>` (`tag`); transcript-text codings ride solely in their
+/// `<TranscriptSelection>` (emitting both makes Atlas drop the code from the
+/// transcript text on round-trip).
+fn serialize_time_selection(tag: &str, sel: &Value) -> Option<El> {
     let tr = sel.get("timeRange").filter(|t| truthy(t))?;
     if is_transcript_coding(sel) {
         return None;
     }
     let ms = |k: &str| round_str(get_f64(tr, k).unwrap_or(f64::NAN) * 1000.0);
-    let mut el = El::new("VideoSelection")
+    let mut el = El::new(tag)
         .attr("guid", get_str(sel, "guid").unwrap_or(""))
         .attr("begin", ms("startTime"))
         .attr("end", ms("endTime"));
@@ -204,6 +191,9 @@ fn serialize_transcript_selection(ts: &Value) -> El {
     el.set_opt("toSyncPoint", get_nonempty(ts, "toSyncPoint"));
     el.set_opt("creatingUser", get_nonempty(ts, "creatingUser"));
     el.set_opt("creationDateTime", get_nonempty(ts, "creationDateTime"));
+    if let Some(d) = get_nonempty(ts, "description") {
+        el.push(El::text("Description", d));
+    }
     push_codings(&mut el, ts);
     el
 }
@@ -254,13 +244,16 @@ fn serialize_video_source(s: &Value) -> El {
     }
     for v in get_arr(s, "selections")
         .iter()
-        .filter_map(serialize_video_selection)
+        .filter_map(|sel| serialize_time_selection("VideoSelection", sel))
     {
         el.push(v);
     }
     el
 }
 
+/// `<AudioSource>`: Transcript MUST precede AudioSelection. Audio is coded
+/// on its transcript in Magnolia; an `<AudioSelection>` is a coded stretch of
+/// the recording itself, as other programs code it.
 fn serialize_audio_source(s: &Value) -> El {
     let guid = get_str(s, "guid").unwrap_or("");
     let mut el = media_base(
@@ -270,6 +263,12 @@ fn serialize_audio_source(s: &Value) -> El {
     );
     if let Some(t) = s.get("_refiTranscript").filter(|t| truthy(t)) {
         el.push(serialize_transcript(t));
+    }
+    for a in get_arr(s, "selections")
+        .iter()
+        .filter_map(|sel| serialize_time_selection("AudioSelection", sel))
+    {
+        el.push(a);
     }
     el
 }
@@ -353,9 +352,12 @@ pub fn representation_guid_for(source_guid: &str) -> String {
     crate::util::flip_first_nibble(source_guid, false)
 }
 
-/// A PDF box coding as `<PDFSelection>`: Magnolia stores top-left origin with
-/// 1-based pages; other tools expect PDF-native bottom-left with 0-based
-/// pages, so flip Y by the page height when known.
+/// A PDF box coding as `<PDFSelection>`, as the standard has it (§10.3):
+/// the page counted from 0, and the corners in PDF points from the
+/// bottom-left of the page's media box. Magnolia keeps a region as drawn
+/// (top-left origin, pages from 1), so it's converted with the page's
+/// geometry. Without that (the PDF is missing), the coordinates the region
+/// was read with are written back as they were.
 fn serialize_pdf_selection(sel: &Value, page_sizes: Option<&Vec<Value>>) -> Option<El> {
     let (x, y, w, h, r) = region_rect(sel)?;
     let page_num = r
@@ -363,24 +365,41 @@ fn serialize_pdf_selection(sel: &Value, page_sizes: Option<&Vec<Value>>) -> Opti
         .filter(|p| !p.is_null())
         .and_then(Value::as_f64)
         .unwrap_or(1.0);
-    let page = (page_num - 1.0).max(0.0);
-    let height = page_sizes
+    let geometry = page_sizes
         .and_then(|ps| ps.get(page_num as usize))
-        .and_then(|p| get_f64(p, "height"))
-        .filter(|h| *h > 0.0);
-    let (first_y, second_y) = match height {
-        Some(ph) => (js_round(ph - (y + h)), js_round(ph - y)),
-        None => (js_round(y), js_round(y + h)),
+        .and_then(crate::pdf_info::PageGeometry::of);
+    let int = |v: f64| js_num_to_string(js_round(v));
+    let (page, corners) = match (geometry, sel.get("refiRect").filter(|v| truthy(v))) {
+        (Some(g), _) => {
+            let (ax, ay) = g.to_standard(x, y);
+            let (bx, by) = g.to_standard(x + w, y + h);
+            let c = [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)];
+            (js_num_to_string((page_num - 1.0).max(0.0)), c.map(int))
+        }
+        (None, Some(rr)) => {
+            let v = |k: &str| rr.get(k).map(js_to_string).unwrap_or_default();
+            (v("page"), [v("firstX"), v("firstY"), v("secondX"), v("secondY")])
+        }
+        // Neither: a region drawn on a PDF Magnolia hasn't measured; its
+        // page size unknown, written as drawn.
+        (None, None) => (
+            js_num_to_string((page_num - 1.0).max(0.0)),
+            [x, y, x + w, y + h].map(int),
+        ),
     };
+    let [fx, fy, sx, sy] = corners;
     let mut el = El::new("PDFSelection")
         .attr("guid", get_str(sel, "guid").unwrap_or(""))
-        .attr("page", js_num_to_string(page))
-        .attr("firstX", round_str(x))
-        .attr("firstY", js_num_to_string(first_y))
-        .attr("secondX", round_str(x + w))
-        .attr("secondY", js_num_to_string(second_y));
+        .attr("page", page)
+        .attr("firstX", fx)
+        .attr("firstY", fy)
+        .attr("secondX", sx)
+        .attr("secondY", sy);
     el.set_opt("name", get_nonempty(sel, "name"));
     audit(&mut el, sel);
+    if let Some(d) = get_nonempty(sel, "description") {
+        el.push(El::text("Description", d));
+    }
     push_codings(&mut el, sel);
     Some(el)
 }
@@ -453,6 +472,17 @@ fn serialize_case(c: &Value) -> El {
         .attr("guid", get_str(c, "guid").unwrap_or(""))
         .attr("name", get_str(c, "name").unwrap_or(""));
     for val in get_arr(c, "values") {
+        el.push(variable_value(val));
+    }
+    for g in get_arr(c, "sourceRefGuids") {
+        el.push(El::new("SourceRef").attr("targetGUID", g.as_str().unwrap_or("")));
+    }
+    el
+}
+
+/// `<VariableValue>`: its variable, then the one value of its type.
+fn variable_value(val: &Value) -> El {
+    {
         let mut vv = El::new("VariableValue").child(
             El::new("VariableRef").attr("targetGUID", get_str(val, "variableGuid").unwrap_or("")),
         );
@@ -468,13 +498,13 @@ fn serialize_case(c: &Value) -> El {
             vv.push(El::text("IntegerValue", js_to_string(i)));
         } else if let Some(f) = present("floatValue") {
             vv.push(El::text("FloatValue", js_to_string(f)));
+        } else if let Some(d) = present("dateValue") {
+            vv.push(El::text("DateValue", js_to_string(d)));
+        } else if let Some(d) = present("dateTimeValue") {
+            vv.push(El::text("DateTimeValue", js_to_string(d)));
         }
-        el.push(vv);
+        vv
     }
-    for g in get_arr(c, "sourceRefGuids") {
-        el.push(El::new("SourceRef").attr("targetGUID", g.as_str().unwrap_or("")));
-    }
-    el
 }
 
 fn serialize_respondent_doc(d: &Value) -> El {
@@ -600,6 +630,8 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
         p.push(El::new("CodeBook").child(c));
     }
 
+    // Tags in a category are variables (tag_variables.rs).
+    let tag_vars = TagVariables::of(project);
     let mut variables = Vec::new();
     let mut cases = Vec::new();
     let mut respondent_docs = Vec::new();
@@ -615,10 +647,18 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
         else {
             continue;
         };
+        let survey_guid = crate::util::normalize_guid(get_str(s, "guid"));
+        let respondent_tags: HashMap<String, Vec<Value>> = tag_vars
+            .on_respondent
+            .iter()
+            .filter(|((sg, _), _)| *sg == survey_guid)
+            .map(|((_, id), v)| (id.clone(), v.clone()))
+            .collect();
         let refi = survey_to_refi(
             survey,
             get_str(s, "guid").unwrap_or(""),
             get_arr(s, "selections"),
+            &respondent_tags,
         );
         variables.extend(refi.variables);
         cases.extend(refi.cases);
@@ -634,6 +674,7 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
         }
         respondent_docs.extend(refi.respondent_docs);
     }
+    variables.extend(tag_vars.variables.iter().cloned());
     if !variables.is_empty() {
         p.push(El {
             name: "Variables".into(),
@@ -704,6 +745,16 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
             .children
             .extend(of_type("image").map(serialize_image_source));
         src_el.children.extend(video_xml);
+        // Each document's tags in a category, as values of their variables:
+        // last in every kind of source (VariableValue* ends each sequence).
+        for el in &mut src_el.children {
+            let guid = el.attrs.iter().find(|(k, _)| k == "guid").map(|(_, v)| crate::util::normalize_guid(Some(v)));
+            if let Some(values) = guid.and_then(|g| tag_vars.on_document.get(&g)) {
+                for v in values {
+                    el.push(variable_value(v));
+                }
+            }
+        }
         p.push(src_el);
     }
 
@@ -749,7 +800,8 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
         });
     }
 
-    let sets = get_arr(project, "sets");
+    // Tags without a category: plain groups, the standard's sets.
+    let sets: Vec<&Value> = get_arr(project, "sets").iter().filter(|s| !tag_vars.is_categorised(s)).collect();
     if !sets.is_empty() {
         let mut sets_el = El::new("Sets");
         for s in sets {
@@ -814,3 +866,21 @@ pub fn serialize_project(project: &Value, app_version: &str) -> String {
         "guid|targetGUID|representedGUID|sourceVertex|targetVertex|creatingUser(?:GUID)?|modifyingUser(?:GUID)?",
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::serialize_case;
+    use serde_json::json;
+
+    #[test]
+    fn writes_date_values_back() {
+        let case = json!({ "guid": "G", "name": "P1", "values": [
+            { "variableGuid": "A", "dateValue": "1990-04-01" },
+            { "variableGuid": "B", "dateTimeValue": "2024-05-06T10:30:00Z" }
+        ] });
+        let xml = crate::xml_build::document(&[], &serialize_case(&case));
+        assert!(xml.contains("<DateValue>1990-04-01</DateValue>"), "{xml}");
+        assert!(xml.contains("<DateTimeValue>2024-05-06T10:30:00Z</DateTimeValue>"), "{xml}");
+    }
+}
+

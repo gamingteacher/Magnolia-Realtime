@@ -88,7 +88,9 @@
       "github": "Magnolia na GitHubu",
       "sponsor": "Podpořit Magnolii…",
       "aboutCredits": "Svobodná a otevřená kvalitativní analýza dat.",
-      "aboutBuiltWith": "Vytvořeno pomocí Tauri, Rust, React, TipTap a PDF.js. Ikony od Lucide."
+      "aboutBuiltWith": "Vytvořeno pomocí Tauri, Rust, React, TipTap a PDF.js. Ikony od Lucide.",
+      "diagnostics": "Diagnostické informace…",
+      "aiAssistance": "Asistence AI"
     },
     "dialog": {
       "openProject": "Otevřít projekt QDPX",
@@ -111,7 +113,14 @@
       "codebookFileName": "Kódovací kniha",
       "importCodebook": "Importovat kódovací knihu",
       "qdcCodebook": "Kódovací kniha REFI-QDA",
-      "exportPdf": "Exportovat jako PDF"
+      "exportPdf": "Exportovat jako PDF",
+      "unsavedTitle": "Vaše nejnovější změny se nepodařilo uložit",
+      "unsavedMessage": "Nejnovější změny v „{{name}}“ se nepodařilo uložit: {{error}}\n\nPokud teď otevřete jiný projekt, budou ztraceny.",
+      "unsavedMessageClose": "Nejnovější změny v „{{name}}“ se nepodařilo uložit: {{error}}\n\nPokud ho teď zavřete, budou ztraceny.",
+      "unsavedLockedBy": "kontrolu nad projektem má teď {{name}}",
+      "openAnyway": "Přesto otevřít",
+      "closeAnyway": "Přesto zavřít",
+      "cancel": "Zrušit"
     },
     "import": {
       "legacyDoc": "Starší soubory Microsoft Word .doc nejsou podporovány. Otevřete soubor ve Wordu a uložte jej jako .docx.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 nemohl dokument vytisknout",
       "pdfTimedOut": "Při tisku do PDF vypršel časový limit",
       "noWindow": "Nepodařilo se vytvořit okno tisku: {{detail}}",
-      "noPdf": "Tisk nevytvořil žádné PDF: {{detail}}"
+      "noPdf": "Tisk nevytvořil žádné PDF: {{detail}}",
+      "noFilePrinter": "Magnolia vytváří PDF pomocí systémové tiskárny „Tisk do souboru“ a nenašla ji. Nainstalujte podporu tisku GTK pro váš systém a zkuste to znovu."
     },
     "core": {
       "stage": {
@@ -187,9 +197,18 @@
         "missingFiles_one": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaného dokumentu nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by jej nyní uložilo prázdný. Importujte dokument znovu a zkuste to znovu.",
         "missingFiles_few": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
         "missingFiles_many": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
-        "missingFiles_other": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu."
+        "missingFiles_other": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
+        "newerFormat": "Soubor „{{file}}“ byl uložen novější verzí aplikace Magnolia ({{savedBy}}). Tato verze ho může zobrazit, ale ne uložit, aby se neztratilo nic z toho, co novější verze přidala. Chcete-li na tomto projektu pracovat, aktualizujte aplikaci Magnolia."
       },
-      "typesetFailed": "Magnolia nemohla tento dokument rozvrhnout na stránky. Zkuste jej znovu uložit v programu, ze kterého pochází, nebo jej uložte jako PDF a importujte to."
+      "typesetFailed": "Magnolia nemohla tento dokument rozvrhnout na stránky. Zkuste jej znovu uložit v programu, ze kterého pochází, nebo jej uložte jako PDF a importujte to.",
+      "save": {
+        "noPermission": "Magnolia nemá oprávnění měnit soubor projektu ani složku, ve které je. Zkontrolujte, že složka není zamčená ani jen pro čtení, nebo uložte kopii jinam.",
+        "diskFull": "Na disku není dost volného místa. Uvolněte trochu místa a zkuste to znovu.",
+        "notFound": "Složku projektu nelze najít. Možná byla přesunuta nebo přejmenována, nebo je na disku, který není připojený."
+      },
+      "caseCategory": "Případ",
+      "documentDescription": "Popis: {{name}}",
+      "layoutChanged": "Rozvržení dokumentu se změnilo během jeho zápisu do PDF. Zkuste ho importovat znovu."
     }
   },
   "tools": {
@@ -305,7 +324,9 @@
     "maximise": "Maximalizovat",
     "restore": "Obnovit",
     "close": "Zavřít",
-    "groupTeam": "Tým"
+    "groupTeam": "Tým",
+    "groupAi": "AI",
+    "aiReviewTitle": "Změny navržené aplikacemi AI ke schválení nebo zamítnutí"
   },
   "project": {
     "lockedTitle": "{{name}} pracuje s tímto souborem – pro úpravy převezměte kontrolu nebo vytvořte kopii",
@@ -734,7 +755,16 @@
     "exportCodedPdfTitle": "Exportovat tento dokument jako PDF se zvýrazněnými a označenými kódovanými úseky",
     "exportingPdf": "Exportování…",
     "exportPdfWithCodes": "Exportovat jako PDF s kódy",
-    "exportPdfPlain": "Exportovat jako PDF"
+    "exportPdfPlain": "Exportovat jako PDF",
+    "keyboardHint": "Šipky se pohybují textem, se Shiftem ho vybírají. Klávesová zkratka kódu nebo Shift+F10 pro nabídku pak výběr okóduje.",
+    "selectedText": "Vybráno: {{text}}",
+    "videoKeysHint": "Mezerník spouští a pozastavuje přehrávání. I označí začátek úseku ke kódování a O jeho konec; pak ho okóduje klávesová zkratka kódu, nový kód nebo vložení kódu. Escape značky zruší.",
+    "markedStart": "Začátek označen v {{time}}.",
+    "markedStretch": "Označeno od {{start}} do {{end}}.",
+    "markEndBeforeStart": "Konec musí být po začátku.",
+    "marksCleared": "Značky zrušeny.",
+    "areaKeysHint": "Enter nakreslí oblast doprostřed stránky. Šipky ji posouvají; se Shiftem mění její velikost, s Altem po menších krocích. Pak ji okóduje klávesová zkratka kódu, Shift+F10, nový kód nebo vložení kódu. Escape ji zruší.",
+    "areaAt": "Oblast na stránce {{page}}: {{left}} % zleva, {{top}} % shora, {{width}} % široká, {{height}} % vysoká."
   },
   "tabs": {
     "untitledMap": "Mapa bez názvu",
@@ -744,7 +774,8 @@
     "mergeProjects": "Sloučit projekty",
     "unsavedChanges": "Neuložené změny",
     "closeTab": "Zavřít kartu",
-    "unsavedQuestion": "„{{name}}“ obsahuje neuložené změny. Co chcete udělat?"
+    "unsavedQuestion": "„{{name}}“ obsahuje neuložené změny. Co chcete udělat?",
+    "openDocuments": "Otevřené dokumenty"
   },
   "notes": {
     "untitled": "Záznam bez názvu",
@@ -914,6 +945,16 @@
     "text_other": "Jejich obsah nebyl nikdy uložen do .qdpx a ze souboru jej nelze obnovit. Projekt opravíte opětovným importem originálů – vaše kódy zůstanou zachovány a při příštím uložení se soubory trvale vloží.",
     "reimport": "Znovu importovat…",
     "reimporting": "Opětovný import…"
+  },
+  "saveFailed": {
+    "title": "Vaše změny se neukládají",
+    "retrying": "Magnolia to zkouší dál. Projekt můžete také uložit jinam.",
+    "tryAgain": "Zkusit znovu",
+    "saveAs": "Uložit jako…",
+    "saving": "Ukládání…",
+    "lockedBy": "Kontrolu nad projektem má teď {{name}}.",
+    "pill": "Neuloženo",
+    "pillTitle": "Uložení projektu selhalo, takže vaše poslední změny nejsou uložené. Klikněte pro podrobnosti."
   },
   "memoEdit": {
     "deleteConfirm": "Smazat poznámku „{{title}}“? Tuto akci nelze vrátit.",
@@ -1165,7 +1206,17 @@
     "save": "Uložit dotaz",
     "fromDocuments": "Z těchto dokumentů",
     "findContent": "Najít tento obsah",
-    "namePlaceholder": "Název dotazu…"
+    "namePlaceholder": "Název dotazu…",
+    "canvas": "Dotaz",
+    "connectTo": "Připojit k",
+    "replaces": "nahradí {{name}}",
+    "disconnectFrom": "Odpojit od {{name}}",
+    "takes": "Přijímá {{names}}.",
+    "goesTo": "Vede do {{names}}.",
+    "boxKeysHint": "Šipky ho posouvají. Shift+F10 ho připojí k jinému poli, odpojí nebo smaže.",
+    "operatorLabel": "Operátor",
+    "removeInputN": "Odebrat vstup {{n}}",
+    "searchTextLabel": "Hledaný text"
   },
   "queryDesc": {
     "docs_one": "{{count}} dok.",
@@ -1347,7 +1398,15 @@
     "selectedDocuments": "Vybrané dokumenty",
     "noneSelected": "Nejsou vybrány žádné dokumenty. Připojte uzly k výsledku.",
     "survey": "Průzkum",
-    "statusHint": "Přetáhněte dokumenty a štítky na plátno · Připojte uzly k výsledku · Přetažením otázek a respondentů průzkumu sem je vyberete"
+    "statusHint": "Přetáhněte dokumenty a štítky na plátno · Připojte uzly k výsledku · Přetažením otázek a respondentů průzkumu sem je vyberete",
+    "canvas": "Výběr dokumentů",
+    "categoryLabel": "Kategorie",
+    "valueLabel": "Hodnota",
+    "value2Label": "Druhá hodnota",
+    "typeLabel": "Typ dokumentu",
+    "folderLabel": "Složka",
+    "removeDoc": "Odebrat {{name}}",
+    "documentsInBox": "Dokumenty v tomto poli"
   },
   "prefs": {
     "cat": {
@@ -1356,7 +1415,8 @@
       "mediaPlayback": "Přehrávání médií",
       "paperSize": "Velikost papíru",
       "updates": "Aktualizace",
-      "support": "Podpořte Magnolii"
+      "support": "Podpořte Magnolii",
+      "aiAssistance": "Asistence AI"
     },
     "toolbarStyle": {
       "ribbon": "Pás karet",
@@ -1435,7 +1495,8 @@
       "logbook": "Deník",
       "memos": "Poznámky",
       "quotes": "Citace",
-      "tabs": "Karty"
+      "tabs": "Karty",
+      "ai": "Asistence AI"
     },
     "mergeBlocks": "Chcete-li použít jiné panely, dokončete nebo zrušte sloučení",
     "noCodesInReport": "Kódy nelze přidat do zprávy",
@@ -1802,7 +1863,12 @@
     "networkNote": "{{shown}}. Čáry spojují slova, která v nich následují po sobě; vynechaná slova se nekreslí.",
     "comingSoon": "{{name}} – generování tabulek pro {{tool}} brzy přibude.",
     "couldNotRegenerate": "Tuto analýzu se nepodařilo znovu vygenerovat.",
-    "respondentN": "Respondent {{n}}"
+    "respondentN": "Respondent {{n}}",
+    "codeOrder": "Pořadí kódů",
+    "preview": "Náhled",
+    "previewUpdating": "Aktualizace…",
+    "showPreview": "Zobrazit náhled",
+    "hidePreview": "Skrýt náhled"
   },
   "map": {
     "doubleClickToEdit": "Poklepáním upravíte",
@@ -1853,7 +1919,12 @@
       "survey-respondent": "RESP",
       "survey-question": "OTÁZKA",
       "survey-cell": "ODPOVĚĎ"
-    }
+    },
+    "text": "Text",
+    "connectTo": "Připojit k",
+    "disconnectFrom": "Odpojit od {{name}}",
+    "linkedTo": "Propojeno s {{names}}.",
+    "boxKeysHint": "Šipky ho posouvají, Enter ho otevře, Delete ho smaže. Shift+F10 ho připojí k jinému poli nebo odpojí."
   },
   "memoPlace": {
     "deletedDocuments": "Smazané dokumenty",
@@ -2131,5 +2202,174 @@
     "singleProject": "jen v jednom projektu",
     "computed": "Vypočteno",
     "reportEmpty": "Uložte analýzu s výsledky, aby se zde zobrazila."
+  },
+  "newerFormat": {
+    "title": "Otevřeno jen pro čtení",
+    "text": "Tento projekt byl uložen novější verzí aplikace Magnolia ({{savedBy}}). Můžete si ho zde prohlížet, ale změny se neuloží, aby se neztratilo nic z toho, co novější verze přidala. Chcete-li na projektu pracovat, aktualizujte aplikaci Magnolia.",
+    "cantSave": "Tento projekt byl uložen novější verzí aplikace Magnolia ({{savedBy}}), takže ho tato verze nemůže uložit ani uložit jeho kopii. Chcete-li na projektu pracovat, aktualizujte aplikaci Magnolia.",
+    "pill": "Jen pro čtení",
+    "pillTitle": "Tento projekt uložila novější Magnolia, takže změny nelze uložit. Klikněte pro podrobnosti."
+  },
+  "notKept": {
+    "title": "Část tohoto projektu nelze v aplikaci Magnolia zachovat",
+    "intro": "Projekt vznikl v jiném programu a obsahuje věci, pro které Magnolia nemá místo:",
+    "documentCodings_few": "Kódování celých nahrávek bez přepisu: {{count}}",
+    "documentCodings_many": "Kódování celých nahrávek bez přepisu: {{count}}",
+    "documentCodings_one": "Kódování celých nahrávek bez přepisu: {{count}}",
+    "documentCodings_other": "Kódování celých nahrávek bez přepisu: {{count}}",
+    "memoCodings_few": "Kódování v poznámkách: {{count}}",
+    "memoCodings_many": "Kódování v poznámkách: {{count}}",
+    "memoCodings_one": "Kódování v poznámkách: {{count}}",
+    "memoCodings_other": "Kódování v poznámkách: {{count}}",
+    "memoAttachments_few": "Poznámky připojené ke kódu, kódování, odkazu nebo úseku nahrávky (poznámka zůstane, ale nepřipojená): {{count}}",
+    "memoAttachments_many": "Poznámky připojené ke kódu, kódování, odkazu nebo úseku nahrávky (poznámka zůstane, ale nepřipojená): {{count}}",
+    "memoAttachments_one": "Poznámky připojené ke kódu, kódování, odkazu nebo úseku nahrávky (poznámka zůstane, ale nepřipojená): {{count}}",
+    "memoAttachments_other": "Poznámky připojené ke kódu, kódování, odkazu nebo úseku nahrávky (poznámka zůstane, ale nepřipojená): {{count}}",
+    "descriptions_few": "Popisy přepisů, poznámek nebo proměnných: {{count}}",
+    "descriptions_many": "Popisy přepisů, poznámek nebo proměnných: {{count}}",
+    "descriptions_one": "Popisy přepisů, poznámek nebo proměnných: {{count}}",
+    "descriptions_other": "Popisy přepisů, poznámek nebo proměnných: {{count}}",
+    "attachedTexts_few": "Texty připojené k obrázkům nebo oblastem PDF: {{count}}",
+    "attachedTexts_many": "Texty připojené k obrázkům nebo oblastem PDF: {{count}}",
+    "attachedTexts_one": "Texty připojené k obrázkům nebo oblastem PDF: {{count}}",
+    "attachedTexts_other": "Texty připojené k obrázkům nebo oblastem PDF: {{count}}",
+    "links_few": "Odkazy mezi položkami: {{count}}",
+    "links_many": "Odkazy mezi položkami: {{count}}",
+    "links_one": "Odkazy mezi položkami: {{count}}",
+    "links_other": "Odkazy mezi položkami: {{count}}",
+    "caseLinks_few": "Odkazy z případů na kódy nebo pasáže: {{count}}",
+    "caseLinks_many": "Odkazy z případů na kódy nebo pasáže: {{count}}",
+    "caseLinks_one": "Odkazy z případů na kódy nebo pasáže: {{count}}",
+    "caseLinks_other": "Odkazy z případů na kódy nebo pasáže: {{count}}",
+    "setMemos_few": "Poznámky v sadách: {{count}}",
+    "setMemos_many": "Poznámky v sadách: {{count}}",
+    "setMemos_one": "Poznámky v sadách: {{count}}",
+    "setMemos_other": "Poznámky v sadách: {{count}}",
+    "extraTranscripts_few": "Další přepisy nahrávek (zůstane jen první): {{count}}",
+    "extraTranscripts_many": "Další přepisy nahrávek (zůstane jen první): {{count}}",
+    "extraTranscripts_one": "Další přepisy nahrávek (zůstane jen první): {{count}}",
+    "extraTranscripts_other": "Další přepisy nahrávek (zůstane jen první): {{count}}",
+    "advice": "V souboru se zatím nic nezměnilo, ale jakmile do něj Magnolia projekt uloží, tyto věci z něj zmizí. Chcete-li zachovat původní soubor beze změny, uložte projekt nyní jako nový soubor.",
+    "pill": "Ne vše se zachová",
+    "pillTitle": "Tento soubor obsahuje věci, které Magnolia neumí zachovat: uložením přes něj se ztratí. Klikněte pro podrobnosti."
+  },
+  "keys": {
+    "pickedUp": "{{name}} vzato. Přejděte tam, kam patří, a stiskněte {{paste}}, abyste to tam vložili, nebo Escape pro zrušení.",
+    "put": "{{name}} vloženo sem.",
+    "cantPut": "{{name}} sem nepatří.",
+    "cancelled": "Položeno zpět."
+  },
+  "diagnostics": {
+    "title": "Diagnostické informace",
+    "short": "Diagnostika",
+    "description": "Verze, nastavení a nedávné chyby, k přiložení při hlášení problému",
+    "explain": "Při hlášení problému přiložte toto. Obsahuje verze Magnolie a vašeho systému, několik nastavení, velikost projektu a poslední chyby, na které Magnolia narazila, ale nic ze samotného projektu (chybové zprávy mohou uvádět název dokumentu).",
+    "gathering": "Shromažďování…",
+    "copy": "Kopírovat",
+    "copied": "Zkopírováno. Vložte to do hlášení.",
+    "copyFailed": "Kopírování se nezdařilo: označte text a zkopírujte ho."
+  },
+  "ai": {
+    "log": {
+      "title_one": "Asistence AI: schválena {{count}} změna",
+      "title_few": "Asistence AI: schváleny {{count}} změny",
+      "title_many": "Asistence AI: schváleno {{count}} změn",
+      "title_other": "Asistence AI: schváleno {{count}} změn",
+      "newCode": "Nový kód **{{name}}**",
+      "editCode": "Změněn kód **{{name}}**",
+      "addCoding": "„{{quote}}“ v dokumentu {{document}} okódováno kódem **{{code}}**",
+      "removeCoding": "Kód **{{code}}** odebrán z „{{quote}}“ v dokumentu {{document}}",
+      "proposedBy": "Navrženo: {{model}}."
+    },
+    "fail": {
+      "noParent": "Kód, pod který měl patřit, už v projektu není.",
+      "noCode": "Kód už v projektu není.",
+      "noDocument": "Dokument už v projektu není.",
+      "textChanged": "Text dokumentu se na tom místě od návrhu změnil.",
+      "codingGone": "Toto kódování už v projektu není."
+    },
+    "pane": {
+      "openSettings": "Otevřít Předvolby",
+      "appAsks": "{{name}} chce používat tento projekt.",
+      "appsTitle": "Povolit aplikacím AI na tomto počítači používat tento projekt?",
+      "allowApps": "Povolit",
+      "notNow": "Teď ne",
+      "stopApps": "Odebrat přístup AI",
+      "responsibility": "Je vaší odpovědností zajistit, aby vaše používání umělé inteligence bylo v souladu se všemi právními a etickými povinnostmi, které máte vůči dotčeným stranám."
+    },
+    "review": {
+      "title": "Asistence AI",
+      "show": "Zobrazit",
+      "filter": {
+        "pending": "Ke kontrole ({{count}})",
+        "approved": "Schválené ({{count}})",
+        "denied": "Zamítnuté ({{count}})"
+      },
+      "empty": {
+        "pending": "Není co kontrolovat. Požádejte svou desktopovou aplikaci AI o návrhy kódů nebo kódování.",
+        "approved": "Zatím nebyly schváleny žádné změny.",
+        "denied": "Žádné změny nebyly zamítnuty."
+      },
+      "approve": "Schválit",
+      "deny": "Zamítnout",
+      "approveAll": "Schválit vše",
+      "denyAll": "Zamítnout vše",
+      "applied_one": "Provedena {{count}} změna. Příkaz Zpět ji vrátí.",
+      "applied_few": "Provedeny {{count}} změny. Příkaz Zpět je vrátí.",
+      "applied_many": "Provedeno {{count}} změn. Příkaz Zpět je vrátí.",
+      "applied_other": "Provedeno {{count}} změn. Příkaz Zpět je vrátí.",
+      "appliedSome": "Provedeno: {{count}}; nepodařilo se: {{failed}} (viz Zamítnuté).",
+      "denied_one": "Zamítnuta {{count}} změna.",
+      "denied_few": "Zamítnuty {{count}} změny.",
+      "denied_many": "Zamítnuto {{count}} změn.",
+      "denied_other": "Zamítnuto {{count}} změn.",
+      "kind": {
+        "newCode": "Nový kód",
+        "removal": "Odebrání kódování",
+        "editCode": "Změna kódu",
+        "coding": "Nové kódování"
+      },
+      "rename": "Přejmenovat na „{{name}}“",
+      "describe": "Nový popis",
+      "noDescription": "žádný",
+      "moveUnder": "Přesunout pod {{name}}",
+      "moveTop": "Přesunout na nejvyšší úroveň",
+      "missingCode": "(kód, který už v projektu není)",
+      "missingDocument": "(dokument, který už v projektu není)",
+      "reason": "Zdůvodnění AI: {{reason}}",
+      "alsoApproves_one": "Schválením se schválí i nový kód, který potřebuje.",
+      "alsoApproves_few": "Schválením se schválí i {{count}} nové kódy, které potřebuje.",
+      "alsoApproves_many": "Schválením se schválí i {{count}} nových kódů, které potřebuje.",
+      "alsoApproves_other": "Schválením se schválí i {{count}} nových kódů, které potřebuje.",
+      "failed": "Nepodařilo se provést: {{why}}",
+      "showInDocument": "Zobrazit v dokumentu",
+      "status": {
+        "approved": "Schváleno",
+        "denied": "Zamítnuto",
+        "failed": "Neprovedeno",
+        "pending": "Ke kontrole"
+      },
+      "appsOff": "Aplikace AI v tomto počítači zatím nemohou aplikaci Magnolia používat: povolte je v Předvolbách. Kódy a kódování, které navrhne Claude Desktop (nebo jiná aplikace AI), se pak zobrazí zde ke schválení nebo zamítnutí.",
+      "position": "{{n}} z {{count}}",
+      "listLabel": "Navržené změny",
+      "viewFocused": "Zaměřené",
+      "viewList": "Seznam",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ pro pohyb",
+      "keysList": "↑ ↓ pro pohyb · Mezerník otevře nebo zavře · {{approve}} nebo Enter schválí · {{reject}} nebo Delete zamítne"
+    },
+    "apps": {
+      "intro": "S předplatným Claude můžete používat Claude Desktop s aplikací Magnolia bez klíče API: přečte otevřený projekt a navrhne změny, které v aplikaci Magnolia schválíte, nebo zamítnete. Fungují i další aplikace, které podporují Model Context Protocol (MCP).",
+      "allow": "Povolit aplikacím AI na tomto počítači používat aplikaci Magnolia",
+      "howProjects": "Svolení se přesto žádá u každého projektu zvlášť, v jeho panelu Asistence AI. Tam je uvedeno, co aplikace čte, a změny, které navrhne, čekají v prohlížeči Asistence AI. Aplikace odesílá to, co přečte, své vlastní službě AI.",
+      "addToClaude": "Přidat aplikaci Magnolia do Claude Desktop",
+      "added": "Přidáno. Ukončete a znovu otevřete Claude Desktop a Magnolia se objeví mezi jeho konektory.",
+      "noClaude": "Claude Desktop není na tomto počítači nainstalován.",
+      "badSettings": "Aplikace Magnolia nemohla přečíst soubor nastavení Claude Desktop, a proto ho nechala beze změny. Přidejte aplikaci Magnolia ručně (viz Další aplikace).",
+      "addFailed": "Aplikace Magnolia nemohla změnit nastavení Claude Desktop ({{detail}}).",
+      "otherApps": "Další aplikace",
+      "otherAppsText": "V nastavení serverů MCP jiné aplikace přidejte toto:"
+    }
   }
 }

@@ -88,7 +88,9 @@
       "github": "Magnolia en GitHub",
       "sponsor": "Patrocinar Magnolia…",
       "aboutCredits": "Análisis cualitativo de datos libre y de código abierto.",
-      "aboutBuiltWith": "Hecho con Tauri, Rust, React, TipTap y PDF.js. Iconos de Lucide."
+      "aboutBuiltWith": "Hecho con Tauri, Rust, React, TipTap y PDF.js. Iconos de Lucide.",
+      "diagnostics": "Información de diagnóstico…",
+      "aiAssistance": "Asistencia de IA"
     },
     "dialog": {
       "openProject": "Abrir proyecto QDPX",
@@ -111,7 +113,14 @@
       "codebookFileName": "Libro de códigos",
       "importCodebook": "Importar libro de códigos",
       "qdcCodebook": "Libro de códigos REFI-QDA",
-      "exportPdf": "Exportar como PDF"
+      "exportPdf": "Exportar como PDF",
+      "unsavedTitle": "No se han podido guardar los últimos cambios",
+      "unsavedMessage": "No se han podido guardar los últimos cambios en «{{name}}»: {{error}}\n\nSi abres el otro proyecto ahora, se perderán.",
+      "unsavedMessageClose": "No se han podido guardar los últimos cambios en «{{name}}»: {{error}}\n\nSi lo cierras ahora, se perderán.",
+      "unsavedLockedBy": "{{name}} tiene ahora el control del proyecto",
+      "openAnyway": "Abrir de todos modos",
+      "closeAnyway": "Cerrar de todos modos",
+      "cancel": "Cancelar"
     },
     "import": {
       "legacyDoc": "No se admiten los archivos .doc antiguos de Microsoft Word. Abre el archivo en Word y guárdalo como .docx.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 no pudo imprimir el documento",
       "pdfTimedOut": "Se agotó el tiempo al imprimir en PDF",
       "noWindow": "No se pudo crear la ventana de impresión: {{detail}}",
-      "noPdf": "La impresión no generó ningún PDF: {{detail}}"
+      "noPdf": "La impresión no generó ningún PDF: {{detail}}",
+      "noFilePrinter": "Magnolia crea los PDF con la impresora «Imprimir a archivo» del sistema y no la encontró. Instale el soporte de impresión GTK del sistema e inténtelo de nuevo."
     },
     "core": {
       "stage": {
@@ -184,9 +194,18 @@
         "noText_other": "Magnolia no sobrescribirá «{{file}}»: el proyecto tiene {{count}} documentos, pero no hay texto cargado de ninguno. Suele significar que el proyecto no se abrió por completo, y guardar ahora borraría el texto de los documentos. Vuelve a abrir el proyecto y, si el problema continúa, restáuralo desde una copia de seguridad.",
         "missingFiles_one": "Magnolia no guardará «{{file}}»: no se encontró el contenido de {{count}} documento importado ({{names}}). No estaba en la memoria, en la caché temporal ni en el archivo del proyecto, así que guardar ahora lo dejaría vacío. Vuelve a importar el documento e inténtalo de nuevo.",
         "missingFiles_many": "Magnolia no guardará «{{file}}»: no se encontró el contenido de {{count}} documentos importados ({{names}}). No estaban en la memoria, en la caché temporal ni en el archivo del proyecto, así que guardar ahora los dejaría vacíos. Vuelve a importar los documentos e inténtalo de nuevo.",
-        "missingFiles_other": "Magnolia no guardará «{{file}}»: no se encontró el contenido de {{count}} documentos importados ({{names}}). No estaban en la memoria, en la caché temporal ni en el archivo del proyecto, así que guardar ahora los dejaría vacíos. Vuelve a importar los documentos e inténtalo de nuevo."
+        "missingFiles_other": "Magnolia no guardará «{{file}}»: no se encontró el contenido de {{count}} documentos importados ({{names}}). No estaban en la memoria, en la caché temporal ni en el archivo del proyecto, así que guardar ahora los dejaría vacíos. Vuelve a importar los documentos e inténtalo de nuevo.",
+        "newerFormat": "«{{file}}» se guardó con una versión más reciente de Magnolia ({{savedBy}}). Esta versión puede mostrarlo, pero no guardarlo, para que no se pierda nada de lo que añadió la versión más reciente. Actualiza Magnolia para trabajar en este proyecto."
       },
-      "typesetFailed": "Magnolia no pudo maquetar este documento en páginas. Prueba a guardarlo de nuevo en el programa del que procede, o a guardarlo como PDF e importar ese archivo."
+      "typesetFailed": "Magnolia no pudo maquetar este documento en páginas. Prueba a guardarlo de nuevo en el programa del que procede, o a guardarlo como PDF e importar ese archivo.",
+      "save": {
+        "noPermission": "Magnolia no tiene permiso para modificar el archivo del proyecto ni la carpeta en la que está. Comprueba que la carpeta no esté bloqueada ni sea de solo lectura, o guarda una copia en otro lugar.",
+        "diskFull": "No hay suficiente espacio libre en el disco. Libera espacio e inténtalo de nuevo.",
+        "notFound": "No se encuentra la carpeta del proyecto. Puede que se haya movido o cambiado de nombre, o que esté en un disco que no está conectado."
+      },
+      "caseCategory": "Caso",
+      "documentDescription": "Descripción de {{name}}",
+      "layoutChanged": "La maquetación del documento cambió mientras se escribía como PDF. Pruebe a importarlo de nuevo."
     }
   },
   "tools": {
@@ -302,7 +321,9 @@
     "maximise": "Maximizar",
     "restore": "Restaurar",
     "close": "Cerrar",
-    "groupTeam": "Equipo"
+    "groupTeam": "Equipo",
+    "groupAi": "IA",
+    "aiReviewTitle": "Los cambios que han propuesto las aplicaciones de IA, para aprobarlos o rechazarlos"
   },
   "project": {
     "lockedTitle": "{{name}} está trabajando en este archivo: toma el control o crea una copia para editarlo",
@@ -712,7 +733,16 @@
     "exportCodedPdfTitle": "Exportar este documento como PDF, con sus segmentos codificados resaltados y etiquetados",
     "exportingPdf": "Exportando…",
     "exportPdfWithCodes": "Exportar como PDF con códigos",
-    "exportPdfPlain": "Exportar como PDF"
+    "exportPdfPlain": "Exportar como PDF",
+    "keyboardHint": "Las teclas de flecha recorren el texto y, con Mayúsculas, lo seleccionan. Después, el atajo de un código, o Mayúsculas+F10 para el menú, codifica la selección.",
+    "selectedText": "Seleccionado: {{text}}",
+    "videoKeysHint": "Espacio reproduce y pausa. I marca el inicio de un tramo para codificar y O su final; después, el atajo de un código, un código nuevo o pegar un código lo codifica. Escape borra las marcas.",
+    "markedStart": "Inicio marcado en {{time}}.",
+    "markedStretch": "Marcado de {{start}} a {{end}}.",
+    "markEndBeforeStart": "El final tiene que ir después del inicio.",
+    "marksCleared": "Marcas borradas.",
+    "areaKeysHint": "Intro dibuja un área en el centro de la página. Las flechas la mueven; con Mayús cambian su tamaño y con Alt, en pasos más pequeños. Después, el atajo de un código, Mayús+F10, un código nuevo o pegar un código la codifica. Escape la borra.",
+    "areaAt": "Área en la página {{page}}: a {{left}} % de la izquierda, a {{top}} % de arriba, {{width}} % de ancho, {{height}} % de alto."
   },
   "tabs": {
     "untitledMap": "Mapa sin título",
@@ -722,7 +752,8 @@
     "mergeProjects": "Combinar proyectos",
     "unsavedChanges": "Cambios sin guardar",
     "closeTab": "Cerrar pestaña",
-    "unsavedQuestion": "«{{name}}» tiene cambios sin guardar. ¿Qué quieres hacer?"
+    "unsavedQuestion": "«{{name}}» tiene cambios sin guardar. ¿Qué quieres hacer?",
+    "openDocuments": "Documentos abiertos"
   },
   "notes": {
     "untitled": "Nota sin título",
@@ -885,6 +916,16 @@
     "text_other": "Su contenido nunca se guardó en el .qdpx y no se puede recuperar del archivo. Vuelve a importar los originales para reparar el proyecto: tus códigos se conservan y al guardar los archivos quedarán incluidos para siempre.",
     "reimport": "Volver a importar…",
     "reimporting": "Importando de nuevo…"
+  },
+  "saveFailed": {
+    "title": "Tus cambios no se están guardando",
+    "retrying": "Magnolia lo sigue intentando. También puedes guardar el proyecto en otro lugar.",
+    "tryAgain": "Reintentar",
+    "saveAs": "Guardar como…",
+    "saving": "Guardando…",
+    "lockedBy": "{{name}} tiene ahora el control del proyecto.",
+    "pill": "Sin guardar",
+    "pillTitle": "No se pudo guardar el proyecto, así que sus últimos cambios no están guardados. Haga clic para ver detalles."
   },
   "memoEdit": {
     "deleteConfirm": "¿Eliminar el memo «{{title}}»? No se puede deshacer.",
@@ -1128,7 +1169,17 @@
     "save": "Guardar consulta",
     "fromDocuments": "De estos documentos",
     "findContent": "Buscar este contenido",
-    "namePlaceholder": "Nombre de la consulta..."
+    "namePlaceholder": "Nombre de la consulta...",
+    "canvas": "Consulta",
+    "connectTo": "Conectar a",
+    "replaces": "sustituye a {{name}}",
+    "disconnectFrom": "Desconectar de {{name}}",
+    "takes": "Recibe {{names}}.",
+    "goesTo": "Va a {{names}}.",
+    "boxKeysHint": "Las flechas lo mueven. Mayús+F10 lo conecta a otro cuadro, o lo desconecta o lo elimina.",
+    "operatorLabel": "Operador",
+    "removeInputN": "Quitar la entrada {{n}}",
+    "searchTextLabel": "Texto que buscar"
   },
   "queryDesc": {
     "docs_one": "{{count}} doc.",
@@ -1302,7 +1353,15 @@
     "selectedDocuments": "Documentos seleccionados",
     "noneSelected": "No hay documentos seleccionados. Conecta los nodos a Resultado.",
     "survey": "Encuesta",
-    "statusHint": "Arrastra documentos y etiquetas al lienzo · Conecta los nodos a Resultado · Arrastra aquí preguntas y encuestados para elegirlos"
+    "statusHint": "Arrastra documentos y etiquetas al lienzo · Conecta los nodos a Resultado · Arrastra aquí preguntas y encuestados para elegirlos",
+    "canvas": "Selección de documentos",
+    "categoryLabel": "Categoría",
+    "valueLabel": "Valor",
+    "value2Label": "Segundo valor",
+    "typeLabel": "Tipo de documento",
+    "folderLabel": "Carpeta",
+    "removeDoc": "Quitar {{name}}",
+    "documentsInBox": "Documentos de este cuadro"
   },
   "prefs": {
     "cat": {
@@ -1311,7 +1370,8 @@
       "mediaPlayback": "Reproducción multimedia",
       "paperSize": "Tamaño del papel",
       "updates": "Actualizaciones",
-      "support": "Apoya a Magnolia"
+      "support": "Apoya a Magnolia",
+      "aiAssistance": "Asistencia de IA"
     },
     "toolbarStyle": {
       "ribbon": "Cinta",
@@ -1390,7 +1450,8 @@
       "logbook": "bitácora",
       "memos": "memos",
       "quotes": "citas",
-      "tabs": "pestañas"
+      "tabs": "pestañas",
+      "ai": "asistencia de IA"
     },
     "mergeBlocks": "Termina o cancela la combinación para usar los demás paneles",
     "noCodesInReport": "No se pueden añadir códigos a un informe",
@@ -1737,7 +1798,12 @@
     "networkNote": "{{shown}}. Las líneas unen las palabras que se siguen en ellas; las palabras excluidas no se dibujan.",
     "comingSoon": "{{name}} — pronto se podrán generar tablas de {{tool}}.",
     "couldNotRegenerate": "No se pudo regenerar este análisis.",
-    "respondentN": "Encuestado {{n}}"
+    "respondentN": "Encuestado {{n}}",
+    "codeOrder": "Orden de los códigos",
+    "preview": "Vista previa",
+    "previewUpdating": "Actualizando…",
+    "showPreview": "Mostrar vista previa",
+    "hidePreview": "Ocultar vista previa"
   },
   "map": {
     "doubleClickToEdit": "Haz doble clic para editar",
@@ -1788,7 +1854,12 @@
       "survey-respondent": "ENCUEST.",
       "survey-question": "PREGUNTA",
       "survey-cell": "RESPUESTA"
-    }
+    },
+    "text": "Texto",
+    "connectTo": "Conectar a",
+    "disconnectFrom": "Desconectar de {{name}}",
+    "linkedTo": "Vinculado a {{names}}.",
+    "boxKeysHint": "Las flechas lo mueven, Intro lo abre y Suprimir lo elimina. Mayús+F10 lo conecta a otro cuadro o lo desconecta."
   },
   "memoPlace": {
     "deletedDocuments": "Documentos eliminados",
@@ -2055,5 +2126,161 @@
     "singleProject": "solo en un proyecto",
     "computed": "Calculado",
     "reportEmpty": "Guarda el análisis con resultados para mostrarlo aquí."
+  },
+  "newerFormat": {
+    "title": "Abierto en modo de solo lectura",
+    "text": "Este proyecto se guardó con una versión más reciente de Magnolia ({{savedBy}}). Puedes consultarlo aquí, pero los cambios no se guardarán, para que no se pierda nada de lo que añadió la versión más reciente. Actualiza Magnolia para trabajar en él.",
+    "cantSave": "Este proyecto se guardó con una versión más reciente de Magnolia ({{savedBy}}), así que esta versión no puede guardarlo ni guardar una copia. Actualiza Magnolia para trabajar en él.",
+    "pill": "Solo lectura",
+    "pillTitle": "Una versión más reciente de Magnolia guardó este proyecto, así que los cambios no se pueden guardar. Haga clic para ver detalles."
+  },
+  "notKept": {
+    "title": "Parte de este proyecto no se puede conservar en Magnolia",
+    "intro": "Se creó en otro programa y contiene cosas que Magnolia no puede guardar:",
+    "documentCodings_many": "Codificaciones de grabaciones completas sin transcripción: {{count}}",
+    "documentCodings_one": "Codificaciones de grabaciones completas sin transcripción: {{count}}",
+    "documentCodings_other": "Codificaciones de grabaciones completas sin transcripción: {{count}}",
+    "memoCodings_many": "Codificaciones en memos: {{count}}",
+    "memoCodings_one": "Codificaciones en memos: {{count}}",
+    "memoCodings_other": "Codificaciones en memos: {{count}}",
+    "memoAttachments_many": "Memos adjuntos a un código, una codificación, un vínculo o un tramo de una grabación (el memo se conserva, pero suelto): {{count}}",
+    "memoAttachments_one": "Memos adjuntos a un código, una codificación, un vínculo o un tramo de una grabación (el memo se conserva, pero suelto): {{count}}",
+    "memoAttachments_other": "Memos adjuntos a un código, una codificación, un vínculo o un tramo de una grabación (el memo se conserva, pero suelto): {{count}}",
+    "descriptions_many": "Descripciones de transcripciones, memos o variables: {{count}}",
+    "descriptions_one": "Descripciones de transcripciones, memos o variables: {{count}}",
+    "descriptions_other": "Descripciones de transcripciones, memos o variables: {{count}}",
+    "attachedTexts_many": "Textos adjuntos a imágenes o a áreas de PDF: {{count}}",
+    "attachedTexts_one": "Textos adjuntos a imágenes o a áreas de PDF: {{count}}",
+    "attachedTexts_other": "Textos adjuntos a imágenes o a áreas de PDF: {{count}}",
+    "links_many": "Vínculos entre elementos: {{count}}",
+    "links_one": "Vínculos entre elementos: {{count}}",
+    "links_other": "Vínculos entre elementos: {{count}}",
+    "caseLinks_many": "Vínculos de casos a códigos o pasajes: {{count}}",
+    "caseLinks_one": "Vínculos de casos a códigos o pasajes: {{count}}",
+    "caseLinks_other": "Vínculos de casos a códigos o pasajes: {{count}}",
+    "setMemos_many": "Memos en conjuntos: {{count}}",
+    "setMemos_one": "Memos en conjuntos: {{count}}",
+    "setMemos_other": "Memos en conjuntos: {{count}}",
+    "extraTranscripts_many": "Transcripciones adicionales de grabaciones (solo se conserva la primera): {{count}}",
+    "extraTranscripts_one": "Transcripciones adicionales de grabaciones (solo se conserva la primera): {{count}}",
+    "extraTranscripts_other": "Transcripciones adicionales de grabaciones (solo se conserva la primera): {{count}}",
+    "advice": "Aún no ha cambiado nada en el archivo, pero cuando Magnolia guarde el proyecto sobre él, esto desaparecerá. Para conservar el original tal como está, guarda ahora el proyecto como un archivo nuevo.",
+    "pill": "No todo se conserva",
+    "pillTitle": "Este archivo contiene cosas que Magnolia no puede conservar: al guardar encima, se pierden. Haga clic para ver detalles."
+  },
+  "keys": {
+    "pickedUp": "{{name}}: recogido. Ve adonde corresponda y pulsa {{paste}} para ponerlo ahí, o Escape para cancelar.",
+    "put": "{{name}}: puesto ahí.",
+    "cantPut": "{{name}} no puede ir ahí.",
+    "cancelled": "Soltado."
+  },
+  "diagnostics": {
+    "title": "Información de diagnóstico",
+    "short": "Diagnóstico",
+    "description": "Versiones, ajustes y errores recientes, para incluir al informar de un problema",
+    "explain": "Cuando informe de un problema, incluya esto. Contiene las versiones de Magnolia y de su sistema, algunos ajustes, el tamaño del proyecto y los últimos errores que encontró Magnolia, pero nada del proyecto en sí (los mensajes de error pueden nombrar un documento).",
+    "gathering": "Reuniendo…",
+    "copy": "Copiar",
+    "copied": "Copiado. Péguelo en su informe.",
+    "copyFailed": "No se pudo copiar: seleccione el texto y cópielo."
+  },
+  "ai": {
+    "log": {
+      "title_one": "Asistencia de IA: {{count}} cambio aprobado",
+      "title_many": "Asistencia de IA: {{count}} cambios aprobados",
+      "title_other": "Asistencia de IA: {{count}} cambios aprobados",
+      "newCode": "Código nuevo **{{name}}**",
+      "editCode": "Se cambió el código **{{name}}**",
+      "addCoding": "Se codificó «{{quote}}» en {{document}} con **{{code}}**",
+      "removeCoding": "Se quitó **{{code}}** de «{{quote}}» en {{document}}",
+      "proposedBy": "Propuesto por {{model}}."
+    },
+    "fail": {
+      "noParent": "El código en el que iba a colocarse ya no está en el proyecto.",
+      "noCode": "El código ya no está en el proyecto.",
+      "noDocument": "El documento ya no está en el proyecto.",
+      "textChanged": "El texto del documento cambió en ese punto desde que se propuso.",
+      "codingGone": "Esa codificación ya no está en el proyecto."
+    },
+    "pane": {
+      "openSettings": "Abrir Preferencias",
+      "appAsks": "{{name}} quiere usar este proyecto.",
+      "appsTitle": "¿Permitir que las aplicaciones de IA de este equipo usen este proyecto?",
+      "allowApps": "Permitir",
+      "notNow": "Ahora no",
+      "stopApps": "Revocar acceso de IA",
+      "responsibility": "Es tu responsabilidad asegurarte de que tu uso de la inteligencia artificial cumpla todas las obligaciones legales y éticas que tienes con las partes interesadas pertinentes."
+    },
+    "review": {
+      "title": "Asistencia de IA",
+      "show": "Mostrar",
+      "filter": {
+        "pending": "Por revisar ({{count}})",
+        "approved": "Aprobados ({{count}})",
+        "denied": "Rechazados ({{count}})"
+      },
+      "empty": {
+        "pending": "Nada que revisar. Pide a tu aplicación de IA de escritorio que sugiera códigos o codificaciones.",
+        "approved": "Todavía no se aprobó ningún cambio.",
+        "denied": "No se rechazó ningún cambio."
+      },
+      "approve": "Aprobar",
+      "deny": "Rechazar",
+      "approveAll": "Aprobar todo",
+      "denyAll": "Rechazar todo",
+      "applied_one": "Se aplicó {{count}} cambio. Puedes revertirlo con Deshacer.",
+      "applied_many": "Se aplicaron {{count}} cambios. Puedes revertirlos con Deshacer.",
+      "applied_other": "Se aplicaron {{count}} cambios. Puedes revertirlos con Deshacer.",
+      "appliedSome": "Aplicados: {{count}}; no se pudieron aplicar: {{failed}} (consulta Rechazados).",
+      "denied_one": "Se rechazó {{count}} cambio.",
+      "denied_many": "Se rechazaron {{count}} cambios.",
+      "denied_other": "Se rechazaron {{count}} cambios.",
+      "kind": {
+        "newCode": "Código nuevo",
+        "removal": "Quitar codificación",
+        "editCode": "Cambio en un código",
+        "coding": "Nueva codificación"
+      },
+      "rename": "Cambiar el nombre a «{{name}}»",
+      "describe": "Descripción nueva",
+      "noDescription": "ninguna",
+      "moveUnder": "Mover dentro de {{name}}",
+      "moveTop": "Mover al nivel superior",
+      "missingCode": "(un código que ya no está en el proyecto)",
+      "missingDocument": "(un documento que ya no está en el proyecto)",
+      "reason": "El motivo de la IA: {{reason}}",
+      "alsoApproves_one": "Al aprobar esto también se aprueba el código nuevo que necesita.",
+      "alsoApproves_many": "Al aprobar esto también se aprueban los {{count}} códigos nuevos que necesita.",
+      "alsoApproves_other": "Al aprobar esto también se aprueban los {{count}} códigos nuevos que necesita.",
+      "failed": "No se pudo aplicar: {{why}}",
+      "showInDocument": "Mostrar en el documento",
+      "status": {
+        "approved": "Aprobado",
+        "denied": "Rechazado",
+        "failed": "No aplicado",
+        "pending": "Por revisar"
+      },
+      "appsOff": "Las aplicaciones de IA de este equipo aún no pueden usar Magnolia: permítelas en Preferencias. Después, los códigos y codificaciones que sugiera Claude Desktop (u otra aplicación de IA) aparecerán aquí para que los apruebes o rechaces.",
+      "position": "{{n}} de {{count}}",
+      "listLabel": "Cambios propuestos",
+      "viewFocused": "Enfocada",
+      "viewList": "Lista",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ para moverte",
+      "keysList": "↑ ↓ para moverte · Espacio para abrir o cerrar · {{approve}} o Intro para aprobar · {{reject}} o Supr para rechazar"
+    },
+    "apps": {
+      "intro": "Con una suscripción a Claude, puedes usar Claude Desktop con Magnolia, sin clave de API: lee el proyecto abierto y sugiere cambios, que tú apruebas o rechazas en Magnolia. También funcionan otras aplicaciones compatibles con el Model Context Protocol (MCP).",
+      "allow": "Permitir que las aplicaciones de IA de este equipo usen Magnolia",
+      "howProjects": "Se sigue pidiendo permiso primero para cada proyecto, en su panel Asistencia de IA. Allí se muestra lo que lee una aplicación, y los cambios que propone esperan en el visor de Asistencia de IA. La aplicación envía lo que lee a su propio servicio de IA.",
+      "addToClaude": "Añadir Magnolia a Claude Desktop",
+      "added": "Se añadió. Cierra y vuelve a abrir Claude Desktop, y Magnolia aparecerá entre sus conectores.",
+      "noClaude": "Claude Desktop no está instalado en este equipo.",
+      "badSettings": "Magnolia no pudo leer el archivo de configuración de Claude Desktop, así que lo dejó como estaba. Añade Magnolia a mano (consulta Otras aplicaciones).",
+      "addFailed": "Magnolia no pudo cambiar la configuración de Claude Desktop ({{detail}}).",
+      "otherApps": "Otras aplicaciones",
+      "otherAppsText": "En la configuración de servidores MCP de otra aplicación, añade esto:"
+    }
   }
 }

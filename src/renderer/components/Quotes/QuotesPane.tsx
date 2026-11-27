@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useQuoteStore } from '../../stores/quote-store'
 import { useDocumentStore } from '../../stores/document-store'
 import { Icon, QUOTE_ICON, faChevronDown, faChevronRight, faXmark, faUpRightFromSquare, faDownLeftAndUpRightToCenter, faMagnifyingGlass } from '../Icon'
@@ -11,6 +11,7 @@ import { renderImageRegionThumbnail } from '../../utils/image-thumbnail'
 import { useProjectStore, useCheckoutLockedBy, checkoutLockedTitle } from '../../stores/project-store'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../i18n'
+import { useTreeKeyboard } from '../../utils/use-tree-keyboard'
 
 interface Props {
   onClose?: () => void
@@ -20,6 +21,7 @@ interface Props {
 
 export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
   const { t } = useTranslation()
+  const quoteTree = useTreeKeyboard(t('panes.quotes'))
   // Enforced checkout lock: browsing/opening quotes stays live; removing
   // one is disabled while someone else holds the lock.
   const lockedBy = useCheckoutLockedBy()
@@ -93,10 +95,10 @@ export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
     if (q.pdfRegion) {
       try {
         const src = sources.find((s) => s.guid === q.sourceGuid)
-        const fd = (src as any)?.formatData
+        const fd = src?.formatData
         const filePath = (fd?.imageFilePath as string | undefined) ?? (fd?.pdfFilePath as string | undefined)
         const pdfBase64 = fd?.pdfBase64 as string | undefined
-        const isImage = (src as any)?.sourceType === 'image'
+        const isImage = src?.sourceType === 'image'
           || (!!filePath && sourceTypeFromFilename(filePath) === 'image')
         const dataUrl = isImage
           ? await renderImageRegionThumbnail({
@@ -117,7 +119,7 @@ export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
       return
     }
     const src = sources.find((s) => s.guid === q.sourceGuid)
-    const st = (src as any)?.sourceType || sourceTypeFromFilename(q.sourceName)
+    const st = src?.sourceType || sourceTypeFromFilename(q.sourceName)
     const clean = stripFormatting(q.text, st)
     try {
       await navigator.clipboard.writeText(clean)
@@ -192,7 +194,7 @@ export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
         {onPopOut && <button className="panel-header-popout" onClick={onPopOut} title={isPoppedOut ? t('panel.popIn') : t('panel.popOut')} aria-label={isPoppedOut ? t('panel.popInLabel') : t('panel.popOutLabel')}><Icon icon={isPoppedOut ? faDownLeftAndUpRightToCenter : faUpRightFromSquare} /></button>}
         {onClose && <button className="panel-header-close" onClick={onClose} title={t('panel.close')} aria-label={t('panel.close')}><Icon icon={faXmark} /></button>}
       </div>
-      <div className="panel-content">
+      <div className="panel-content" {...quoteTree}>
         {quotes.length === 0 && (
           <div className="empty-state" style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-size-sm)' }}>
             {t('quotes.empty')}
@@ -215,6 +217,10 @@ export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
                   (small-secondary, no uppercase, count on the right). */}
               <div
                 onClick={() => toggleGroup(group.sourceGuid)}
+                role="treeitem"
+                aria-level={1}
+                aria-expanded={!isCollapsed}
+                data-tree-enter="click"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -240,6 +246,9 @@ export function QuotesPane({ onClose, onPopOut, isPoppedOut }: Props) {
               {!isCollapsed && group.quotes.map((q) => (
                 <div
                   key={q.guid}
+                  role="treeitem"
+                  aria-level={2}
+                  data-tree-enter="click"
                   draggable
                   onDragStart={(e) => {
                     e.dataTransfer.setData('application/json', JSON.stringify({

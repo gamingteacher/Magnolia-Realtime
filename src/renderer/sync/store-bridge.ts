@@ -110,7 +110,9 @@ export function applyRemoteToStores(changes: (SyncEntity & { deleted: boolean })
     if (c.deleted) binaryRefs.delete(c.guid)
     else {
       binaryRefs.set(c.guid, c.data)
-      if (!localSources.get(c.guid)?.formatData?.[mediaPathField(localSources.get(c.guid)?.sourceType) ?? '']) {
+      const localSource = localSources.get(c.guid)
+      const localPathField = localSource && mediaPathField(localSource.sourceType)
+      if (!localPathField || !localSource.formatData?.[localPathField]) {
         onBinaryChange?.(c.guid, c.data)
       }
     }

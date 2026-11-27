@@ -33,6 +33,7 @@ import type {
 } from '../models/types'
 import { parseSurveyCsvAs, type SurveyFormat } from '../utils/survey/survey-parser'
 import { useTranslation } from 'react-i18next'
+import { errorMessage } from '../utils/error-message'
 
 interface Props {
   /** Initial parsed survey from the importer (parsed under the
@@ -97,8 +98,7 @@ function typeOptionsForRow(row: EditorRow): { value: SurveyColumnType; labelKey:
  *  detected type. */
 function sampleForRow(
   row: EditorRow,
-  respondents: SurveyRespondent[],
-  columns: SurveyColumn[]
+  respondents: SurveyRespondent[]
 ): string {
   const N = 3
   if (row.kind === 'question') {
@@ -174,8 +174,8 @@ export function SurveyImportDialog({
         Object.fromEntries(reparsed.metadataColumnIds.map((id) => [id, 'metadata' as SurveyColumnType]))
       )
       setParseError(null)
-    } catch (err: any) {
-      setParseError(err?.message || String(err))
+    } catch (err) {
+      setParseError(errorMessage(err))
     }
   }
 
@@ -349,7 +349,7 @@ export function SurveyImportDialog({
                     ? stripHtml(row.question.text)
                     : row.column.cleanHeader || t('surveyImport.emptyHeader')
                 const opts = typeOptionsForRow(row)
-                const sample = sampleForRow(row, survey.respondents, survey.columns)
+                const sample = sampleForRow(row, survey.respondents)
                 const isSkipped = currentType === 'skip'
                 return (
                   <tr

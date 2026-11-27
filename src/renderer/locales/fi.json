@@ -88,7 +88,9 @@
       "github": "Magnolia GitHubissa",
       "sponsor": "Tue Magnoliaa…",
       "aboutCredits": "Ilmainen avoimen lähdekoodin laadullisen aineiston analyysiohjelma.",
-      "aboutBuiltWith": "Tehty Taurilla, Rustilla, Reactilla, TipTapilla ja PDF.js:llä. Kuvakkeet: Lucide."
+      "aboutBuiltWith": "Tehty Taurilla, Rustilla, Reactilla, TipTapilla ja PDF.js:llä. Kuvakkeet: Lucide.",
+      "diagnostics": "Diagnostiikkatiedot…",
+      "aiAssistance": "Tekoälyapu"
     },
     "dialog": {
       "openProject": "Avaa QDPX-projekti",
@@ -111,7 +113,14 @@
       "codebookFileName": "Koodikirja",
       "importCodebook": "Tuo koodikirja",
       "qdcCodebook": "REFI-QDA-koodikirja",
-      "exportPdf": "Vie PDF-muodossa"
+      "exportPdf": "Vie PDF-muodossa",
+      "unsavedTitle": "Viimeisimpiä muutoksiasi ei voitu tallentaa",
+      "unsavedMessage": "Projektin ”{{name}}” viimeisimpiä muutoksia ei voitu tallentaa: {{error}}\n\nJos avaat toisen projektin nyt, ne menetetään.",
+      "unsavedMessageClose": "Projektin ”{{name}}” viimeisimpiä muutoksia ei voitu tallentaa: {{error}}\n\nJos suljet sen nyt, ne menetetään.",
+      "unsavedLockedBy": "{{name}} hallitsee nyt projektia",
+      "openAnyway": "Avaa silti",
+      "closeAnyway": "Sulje silti",
+      "cancel": "Kumoa"
     },
     "import": {
       "legacyDoc": "Vanhoja Microsoft Wordin .doc-tiedostoja ei tueta. Avaa tiedosto Wordissa ja tallenna se .docx-muotoon.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 ei voinut tulostaa dokumenttia",
       "pdfTimedOut": "Aikakatkaisu PDF:ään tulostettaessa",
       "noWindow": "Tulostusikkunaa ei voitu luoda: {{detail}}",
-      "noPdf": "Tulostus ei tuottanut PDF:ää: {{detail}}"
+      "noPdf": "Tulostus ei tuottanut PDF:ää: {{detail}}",
+      "noFilePrinter": "Magnolia tekee PDF-tiedostot järjestelmän ”Tulosta tiedostoon” -tulostimella eikä löytänyt sitä. Asenna järjestelmän GTK-tulostustuki ja yritä uudelleen."
     },
     "core": {
       "stage": {
@@ -181,9 +191,18 @@
         "noText_one": "Tiedostoa ”{{file}}” ei korvata: projektissa on {{count}} dokumentti, mutta sen tekstiä ei ole ladattu. Yleensä tämä tarkoittaa, ettei projekti avautunut kokonaan, ja tallentaminen nyt pyyhkisi dokumentin tekstin. Avaa projekti uudelleen, ja jos ongelma jatkuu, palauta se varmuuskopiosta.",
         "noText_other": "Tiedostoa ”{{file}}” ei korvata: projektissa on {{count}} dokumenttia, mutta niiden tekstiä ei ole ladattu. Yleensä tämä tarkoittaa, ettei projekti avautunut kokonaan, ja tallentaminen nyt pyyhkisi dokumenttien tekstin. Avaa projekti uudelleen, ja jos ongelma jatkuu, palauta se varmuuskopiosta.",
         "missingFiles_one": "Tiedostoa ”{{file}}” ei tallenneta: {{count}} tuodun dokumentin sisältöä ei löytynyt ({{names}}). Se ei ollut muistissa, väliaikaisessa välimuistissa eikä nykyisessä projektitiedostossa, joten tallentaminen nyt tallentaisi sen tyhjänä. Tuo dokumentti uudelleen ja yritä uudelleen.",
-        "missingFiles_other": "Tiedostoa ”{{file}}” ei tallenneta: {{count}} tuodun dokumentin sisältöä ei löytynyt ({{names}}). Ne eivät olleet muistissa, väliaikaisessa välimuistissa eivätkä nykyisessä projektitiedostossa, joten tallentaminen nyt tallentaisi ne tyhjinä. Tuo dokumentit uudelleen ja yritä uudelleen."
+        "missingFiles_other": "Tiedostoa ”{{file}}” ei tallenneta: {{count}} tuodun dokumentin sisältöä ei löytynyt ({{names}}). Ne eivät olleet muistissa, väliaikaisessa välimuistissa eivätkä nykyisessä projektitiedostossa, joten tallentaminen nyt tallentaisi ne tyhjinä. Tuo dokumentit uudelleen ja yritä uudelleen.",
+        "newerFormat": "”{{file}}” on tallennettu Magnolian uudemmalla versiolla ({{savedBy}}). Tämä versio voi näyttää sen mutta ei tallentaa sitä, jotta mitään uudemman version lisäämää ei menetetä. Päivitä Magnolia, jotta voit työskennellä tämän projektin parissa."
       },
-      "typesetFailed": "Magnolia ei voinut taittaa tätä dokumenttia sivuiksi. Kokeile tallentaa se uudelleen ohjelmassa, josta se on peräisin, tai tallenna se PDF:ksi ja tuo se."
+      "typesetFailed": "Magnolia ei voinut taittaa tätä dokumenttia sivuiksi. Kokeile tallentaa se uudelleen ohjelmassa, josta se on peräisin, tai tallenna se PDF:ksi ja tuo se.",
+      "save": {
+        "noPermission": "Magnolialla ei ole lupaa muuttaa projektitiedostoa tai kansiota, jossa se on. Tarkista, ettei kansio ole lukittu tai vain luku -tilassa, tai tallenna kopio muualle.",
+        "diskFull": "Levyllä ei ole tarpeeksi vapaata tilaa. Vapauta tilaa ja yritä uudelleen.",
+        "notFound": "Projektin kansiota ei löydy. Se on ehkä siirretty tai nimetty uudelleen, tai se on levyllä, joka ei ole liitettynä."
+      },
+      "caseCategory": "Tapaus",
+      "documentDescription": "Kuvaus: {{name}}",
+      "layoutChanged": "Asiakirjan asettelu muuttui, kun se kirjoitettiin PDF:ksi. Yritä tuoda se uudelleen."
     }
   },
   "tools": {
@@ -299,7 +318,9 @@
     "maximise": "Suurenna",
     "restore": "Palauta",
     "close": "Sulje",
-    "groupTeam": "Tiimi"
+    "groupTeam": "Tiimi",
+    "groupAi": "Tekoäly",
+    "aiReviewTitle": "Tekoälysovellusten ehdottamat muutokset hyväksyttäviksi tai hylättäviksi"
   },
   "project": {
     "lockedTitle": "{{name}} työskentelee tämän tiedoston parissa – ota hallinta tai tee kopio muokattavaksi",
@@ -690,7 +711,16 @@
     "exportCodedPdfTitle": "Vie tämä dokumentti PDF-muodossa, koodatut segmentit korostettuina ja nimettyinä",
     "exportingPdf": "Viedään…",
     "exportPdfWithCodes": "Vie PDF-muodossa koodien kanssa",
-    "exportPdfPlain": "Vie PDF-muodossa"
+    "exportPdfPlain": "Vie PDF-muodossa",
+    "keyboardHint": "Nuolinäppäimet liikkuvat tekstissä, ja vaihtonäppäimen kanssa ne valitsevat sitä. Koodin pikanäppäin tai Vaihto+F10 valikkoa varten koodaa sitten valinnan.",
+    "selectedText": "Valittu: {{text}}",
+    "videoKeysHint": "Välilyönti toistaa ja keskeyttää. I merkitsee koodattavan jakson alun ja O sen lopun; sitten koodin pikanäppäin, uusi koodi tai koodin liittäminen koodaa sen. Esc poistaa merkinnät.",
+    "markedStart": "Alku merkitty kohtaan {{time}}.",
+    "markedStretch": "Merkitty {{start}}–{{end}}.",
+    "markEndBeforeStart": "Lopun on oltava alun jälkeen.",
+    "marksCleared": "Merkinnät poistettu.",
+    "areaKeysHint": "Enter piirtää alueen sivun keskelle. Nuolinäppäimet siirtävät sitä; Vaihton kanssa ne muuttavat sen kokoa, Altin kanssa pienemmin askelin. Sitten koodin pikanäppäin, Vaihto+F10, uusi koodi tai koodin liittäminen koodaa sen. Esc poistaa sen.",
+    "areaAt": "Alue sivulla {{page}}: {{left}} % vasemmalta, {{top}} % ylhäältä, {{width}} % leveä, {{height}} % korkea."
   },
   "tabs": {
     "untitledMap": "Nimetön kartta",
@@ -700,7 +730,8 @@
     "mergeProjects": "Yhdistä projektit",
     "unsavedChanges": "Tallentamattomia muutoksia",
     "closeTab": "Sulje välilehti",
-    "unsavedQuestion": "Kohteessa ”{{name}}” on tallentamattomia muutoksia. Mitä haluat tehdä?"
+    "unsavedQuestion": "Kohteessa ”{{name}}” on tallentamattomia muutoksia. Mitä haluat tehdä?",
+    "openDocuments": "Avoimet dokumentit"
   },
   "notes": {
     "untitled": "Nimetön muistiinpano",
@@ -856,6 +887,16 @@
     "text_other": "Niiden sisältöä ei koskaan tallennettu .qdpx-tiedostoon, eikä sitä voi palauttaa tiedostosta. Korjaa projekti tuomalla alkuperäiset uudelleen – koodisi säilyvät, ja seuraava tallennus upottaa tiedostot pysyvästi.",
     "reimport": "Tuo uudelleen…",
     "reimporting": "Tuodaan uudelleen…"
+  },
+  "saveFailed": {
+    "title": "Muutoksiasi ei tallenneta",
+    "retrying": "Magnolia yrittää edelleen. Voit myös tallentaa projektin muualle.",
+    "tryAgain": "Yritä uudelleen",
+    "saveAs": "Tallenna nimellä…",
+    "saving": "Tallennetaan…",
+    "lockedBy": "{{name}} hallitsee nyt projektia.",
+    "pill": "Ei tallennettu",
+    "pillTitle": "Projektin tallennus epäonnistui, joten viimeisimmät muutoksesi eivät ole tallessa. Napsauta saadaksesi lisätietoja."
   },
   "memoEdit": {
     "deleteConfirm": "Poistetaanko muistio ”{{title}}”? Toimintoa ei voi kumota.",
@@ -1091,7 +1132,17 @@
     "save": "Tallenna haku",
     "fromDocuments": "Näistä dokumenteista",
     "findContent": "Etsi tämä sisältö",
-    "namePlaceholder": "Haun nimi…"
+    "namePlaceholder": "Haun nimi…",
+    "canvas": "Kysely",
+    "connectTo": "Yhdistä kohteeseen",
+    "replaces": "korvaa kohteen {{name}}",
+    "disconnectFrom": "Irrota kohteesta {{name}}",
+    "takes": "Saa {{names}}.",
+    "goesTo": "Menee kohteisiin {{names}}.",
+    "boxKeysHint": "Nuolinäppäimet siirtävät sitä. Vaihto+F10 yhdistää sen toiseen ruutuun, irrottaa tai poistaa sen.",
+    "operatorLabel": "Operaattori",
+    "removeInputN": "Poista syöte {{n}}",
+    "searchTextLabel": "Haettava teksti"
   },
   "queryDesc": {
     "docs_one": "{{count}} dok.",
@@ -1257,7 +1308,15 @@
     "selectedDocuments": "Valitut dokumentit",
     "noneSelected": "Dokumentteja ei ole valittu. Yhdistä solmut tulokseen.",
     "survey": "Kysely",
-    "statusHint": "Vedä dokumentteja ja tunnisteita pohjalle · Yhdistä solmut tulokseen · Valitse kyselyn kysymyksiä ja vastaajia vetämällä ne tähän"
+    "statusHint": "Vedä dokumentteja ja tunnisteita pohjalle · Yhdistä solmut tulokseen · Valitse kyselyn kysymyksiä ja vastaajia vetämällä ne tähän",
+    "canvas": "Asiakirjojen valinta",
+    "categoryLabel": "Luokka",
+    "valueLabel": "Arvo",
+    "value2Label": "Toinen arvo",
+    "typeLabel": "Asiakirjan tyyppi",
+    "folderLabel": "Kansio",
+    "removeDoc": "Poista {{name}}",
+    "documentsInBox": "Tämän ruudun asiakirjat"
   },
   "prefs": {
     "cat": {
@@ -1266,7 +1325,8 @@
       "mediaPlayback": "Median toisto",
       "paperSize": "Paperikoko",
       "updates": "Päivitykset",
-      "support": "Tue Magnoliaa"
+      "support": "Tue Magnoliaa",
+      "aiAssistance": "Tekoälyapu"
     },
     "toolbarStyle": {
       "ribbon": "Valintanauha",
@@ -1345,7 +1405,8 @@
       "logbook": "Lokikirja",
       "memos": "Muistiot",
       "quotes": "Lainaukset",
-      "tabs": "Välilehdet"
+      "tabs": "Välilehdet",
+      "ai": "Tekoälyapu"
     },
     "mergeBlocks": "Viimeistele tai peru yhdistäminen käyttääksesi muita paneeleja",
     "noCodesInReport": "Koodeja ei voi lisätä raporttiin",
@@ -1672,7 +1733,12 @@
     "networkNote": "{{shown}}. Viivat yhdistävät sanat, jotka seuraavat niissä toisiaan; pois jätettyjä sanoja ei piirretä.",
     "comingSoon": "{{name}} – taulukot työkalulle {{tool}} ovat tulossa.",
     "couldNotRegenerate": "Tätä analyysia ei voitu luoda uudelleen.",
-    "respondentN": "Vastaaja {{n}}"
+    "respondentN": "Vastaaja {{n}}",
+    "codeOrder": "Koodien järjestys",
+    "preview": "Esikatselu",
+    "previewUpdating": "Päivitetään…",
+    "showPreview": "Näytä esikatselu",
+    "hidePreview": "Piilota esikatselu"
   },
   "map": {
     "doubleClickToEdit": "Muokkaa kaksoisklikkaamalla",
@@ -1723,7 +1789,12 @@
       "survey-respondent": "VAST",
       "survey-question": "KYSYMYS",
       "survey-cell": "VASTAUS"
-    }
+    },
+    "text": "Teksti",
+    "connectTo": "Yhdistä kohteeseen",
+    "disconnectFrom": "Irrota kohteesta {{name}}",
+    "linkedTo": "Yhdistetty: {{names}}.",
+    "boxKeysHint": "Nuolinäppäimet siirtävät sitä, Enter avaa sen, Delete poistaa sen. Vaihto+F10 yhdistää sen toiseen ruutuun tai irrottaa sen."
   },
   "memoPlace": {
     "deletedDocuments": "Poistetut dokumentit",
@@ -1979,5 +2050,148 @@
     "singleProject": "vain yhdessä projektissa",
     "computed": "Laskettu",
     "reportEmpty": "Tallenna analyysi tuloksineen, niin se näkyy tässä."
+  },
+  "newerFormat": {
+    "title": "Avattu vain luku -tilassa",
+    "text": "Tämä projekti on tallennettu Magnolian uudemmalla versiolla ({{savedBy}}). Voit tarkastella sitä täällä, mutta muutoksia ei tallenneta, jotta mitään uudemman version lisäämää ei menetetä. Päivitä Magnolia, jotta voit työskennellä projektin parissa.",
+    "cantSave": "Tämä projekti on tallennettu Magnolian uudemmalla versiolla ({{savedBy}}), joten tämä versio ei voi tallentaa sitä eikä sen kopiota. Päivitä Magnolia, jotta voit työskennellä projektin parissa.",
+    "pill": "Vain luku",
+    "pillTitle": "Uudempi Magnolia tallensi tämän projektin, joten muutoksia ei voi tallentaa. Napsauta saadaksesi lisätietoja."
+  },
+  "notKept": {
+    "title": "Osaa tästä projektista ei voi säilyttää Magnoliassa",
+    "intro": "Se on tehty toisella ohjelmalla, ja siinä on asioita, joille Magnoliassa ei ole paikkaa:",
+    "documentCodings_one": "Kokonaisten tallenteiden koodaukset ilman litterointia: {{count}}",
+    "documentCodings_other": "Kokonaisten tallenteiden koodaukset ilman litterointia: {{count}}",
+    "memoCodings_one": "Koodaukset muistioissa: {{count}}",
+    "memoCodings_other": "Koodaukset muistioissa: {{count}}",
+    "memoAttachments_one": "Koodiin, koodaukseen, linkkiin tai tallenteen jaksoon liitetyt muistiot (muistio säilyy, mutta irrallisena): {{count}}",
+    "memoAttachments_other": "Koodiin, koodaukseen, linkkiin tai tallenteen jaksoon liitetyt muistiot (muistio säilyy, mutta irrallisena): {{count}}",
+    "descriptions_one": "Litterointien, muistioiden tai muuttujien kuvaukset: {{count}}",
+    "descriptions_other": "Litterointien, muistioiden tai muuttujien kuvaukset: {{count}}",
+    "attachedTexts_one": "Kuviin tai PDF-alueisiin liitetyt tekstit: {{count}}",
+    "attachedTexts_other": "Kuviin tai PDF-alueisiin liitetyt tekstit: {{count}}",
+    "links_one": "Linkit kohteiden välillä: {{count}}",
+    "links_other": "Linkit kohteiden välillä: {{count}}",
+    "caseLinks_one": "Linkit tapauksista koodeihin tai kohtiin: {{count}}",
+    "caseLinks_other": "Linkit tapauksista koodeihin tai kohtiin: {{count}}",
+    "setMemos_one": "Muistiot joukoissa: {{count}}",
+    "setMemos_other": "Muistiot joukoissa: {{count}}",
+    "extraTranscripts_one": "Tallenteiden lisälitteroinnit (vain ensimmäinen säilyy): {{count}}",
+    "extraTranscripts_other": "Tallenteiden lisälitteroinnit (vain ensimmäinen säilyy): {{count}}",
+    "advice": "Tiedostoon ei ole vielä muutettu mitään, mutta kun Magnolia tallentaa projektin sen päälle, nämä katoavat siitä. Jos haluat säilyttää alkuperäisen sellaisenaan, tallenna projekti nyt uudeksi tiedostoksi.",
+    "pill": "Kaikki ei säily",
+    "pillTitle": "Tiedostossa on asioita, joita Magnolia ei voi säilyttää: sen päälle tallentaminen jättää ne pois. Napsauta saadaksesi lisätietoja."
+  },
+  "keys": {
+    "pickedUp": "{{name}} poimittu. Siirry paikkaan, johon se kuuluu, ja paina {{paste}} laittaaksesi sen sinne, tai Esc peruuttaaksesi.",
+    "put": "{{name}} laitettu sinne.",
+    "cantPut": "{{name}} ei voi mennä sinne.",
+    "cancelled": "Laskettu pois."
+  },
+  "diagnostics": {
+    "title": "Diagnostiikkatiedot",
+    "short": "Diagnostiikka",
+    "description": "Versiot, asetukset ja viimeisimmät virheet ongelmailmoitukseen liitettäviksi",
+    "explain": "Liitä tämä, kun ilmoitat ongelmasta. Se sisältää Magnolian ja järjestelmäsi versiot, muutaman asetuksen, projektin koon ja viimeisimmät Magnolian kohtaamat virheet, mutta ei mitään itse projektista (virheilmoituksissa voi mainita asiakirjan).",
+    "gathering": "Kerätään…",
+    "copy": "Kopioi",
+    "copied": "Kopioitu. Liitä se ilmoitukseesi.",
+    "copyFailed": "Kopiointi epäonnistui: valitse teksti ja kopioi se."
+  },
+  "ai": {
+    "log": {
+      "title_one": "Tekoälyapu: {{count}} muutos hyväksytty",
+      "title_other": "Tekoälyapu: {{count}} muutosta hyväksytty",
+      "newCode": "Uusi koodi **{{name}}**",
+      "editCode": "Muutettiin koodia **{{name}}**",
+      "addCoding": "Koodattiin ”{{quote}}” dokumentissa {{document}} koodilla **{{code}}**",
+      "removeCoding": "Poistettiin **{{code}}** kohdasta ”{{quote}}” dokumentissa {{document}}",
+      "proposedBy": "Ehdotuksen teki {{model}}."
+    },
+    "fail": {
+      "noParent": "Koodia, jonka alle sen piti tulla, ei ole enää projektissa.",
+      "noCode": "Koodia ei ole enää projektissa.",
+      "noDocument": "Dokumenttia ei ole enää projektissa.",
+      "textChanged": "Dokumentin teksti on muuttunut siinä kohdassa ehdotuksen jälkeen.",
+      "codingGone": "Tätä koodausta ei ole enää projektissa."
+    },
+    "pane": {
+      "openSettings": "Avaa asetukset",
+      "appAsks": "Sovellus {{name}} haluaa käyttää tätä projektia.",
+      "appsTitle": "Sallitko tämän tietokoneen tekoälysovellusten käyttää tätä projektia?",
+      "allowApps": "Salli",
+      "notNow": "Ei nyt",
+      "stopApps": "Peru tekoälyn käyttöoikeus",
+      "responsibility": "Sinun vastuullasi on varmistaa, että tekoälyn käyttösi täyttää kaikki oikeudelliset ja eettiset velvoitteet, jotka sinulla on asianosaisia sidosryhmiä kohtaan."
+    },
+    "review": {
+      "title": "Tekoälyapu",
+      "show": "Näytä",
+      "filter": {
+        "pending": "Tarkistettavat ({{count}})",
+        "approved": "Hyväksytyt ({{count}})",
+        "denied": "Hylätyt ({{count}})"
+      },
+      "empty": {
+        "pending": "Ei tarkistettavaa. Pyydä työpöydän tekoälysovellustasi ehdottamaan koodeja tai koodauksia.",
+        "approved": "Muutoksia ei ole vielä hyväksytty.",
+        "denied": "Muutoksia ei ole hylätty."
+      },
+      "approve": "Hyväksy",
+      "deny": "Hylkää",
+      "approveAll": "Hyväksy kaikki",
+      "denyAll": "Hylkää kaikki",
+      "applied_one": "{{count}} muutos tehty. Kumoa peruu sen.",
+      "applied_other": "{{count}} muutosta tehty. Kumoa peruu ne.",
+      "appliedSome": "{{count}} tehty; {{failed}} ei voitu tehdä (katso Hylätyt).",
+      "denied_one": "{{count}} muutos hylätty.",
+      "denied_other": "{{count}} muutosta hylätty.",
+      "kind": {
+        "newCode": "Uusi koodi",
+        "removal": "Koodauksen poisto",
+        "editCode": "Koodin muutos",
+        "coding": "Uusi koodaus"
+      },
+      "rename": "Nimeä uudelleen: ”{{name}}”",
+      "describe": "Uusi kuvaus",
+      "noDescription": "ei mitään",
+      "moveUnder": "Siirrä koodin {{name}} alle",
+      "moveTop": "Siirrä ylimmälle tasolle",
+      "missingCode": "(koodi, jota ei enää ole projektissa)",
+      "missingDocument": "(dokumentti, jota ei enää ole projektissa)",
+      "reason": "Tekoälyn perustelu: {{reason}}",
+      "alsoApproves_one": "Tämän hyväksyminen hyväksyy myös sen tarvitseman uuden koodin.",
+      "alsoApproves_other": "Tämän hyväksyminen hyväksyy myös sen tarvitsemat {{count}} uutta koodia.",
+      "failed": "Ei voitu tehdä: {{why}}",
+      "showInDocument": "Näytä dokumentissa",
+      "status": {
+        "approved": "Hyväksytty",
+        "denied": "Hylätty",
+        "failed": "Ei tehty",
+        "pending": "Tarkistettava"
+      },
+      "appsOff": "Tämän tietokoneen tekoälysovellukset eivät vielä voi käyttää Magnoliaa: salli ne asetuksissa. Sen jälkeen Claude Desktopin (tai muun tekoälysovelluksen) ehdottamat koodit ja koodaukset näkyvät tässä hyväksyttäviksi tai hylättäviksi.",
+      "position": "{{n}}/{{count}}",
+      "listLabel": "Ehdotetut muutokset",
+      "viewFocused": "Kohdistettu",
+      "viewList": "Luettelo",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ siirtyy",
+      "keysList": "↑ ↓ siirtyy · Välilyönti avaa tai sulkee · {{approve}} tai Enter hyväksyy · {{reject}} tai Delete hylkää"
+    },
+    "apps": {
+      "intro": "Claude-tilauksella voit käyttää Claude Desktopia Magnolian kanssa ilman API-avainta: se lukee avoimen projektin ja ehdottaa muutoksia, jotka hyväksyt tai hylkäät Magnoliassa. Myös muut sovellukset, jotka tukevat Model Context Protocol (MCP) -protokollaa, toimivat.",
+      "allow": "Salli tämän tietokoneen tekoälysovellusten käyttää Magnoliaa",
+      "howProjects": "Lupa kysytään silti ensin erikseen jokaista projektia varten, projektin Tekoälyapu-paneelissa. Siinä luetellaan, mitä sovellus lukee, ja sen ehdottamat muutokset odottavat Tekoälyavun katseluohjelmassa. Sovellus lähettää lukemansa omaan tekoälypalveluunsa.",
+      "addToClaude": "Lisää Magnolia Claude Desktopiin",
+      "added": "Lisätty. Sulje Claude Desktop ja avaa se uudelleen, niin Magnolia näkyy kohdassa Connectors.",
+      "noClaude": "Claude Desktop ei ole asennettuna tähän tietokoneeseen.",
+      "badSettings": "Magnolia ei voinut lukea Claude Desktopin asetustiedostoa, joten se jätti tiedoston ennalleen. Lisää Magnolia käsin (katso Muut sovellukset).",
+      "addFailed": "Magnolia ei voinut muuttaa Claude Desktopin asetuksia ({{detail}}).",
+      "otherApps": "Muut sovellukset",
+      "otherAppsText": "Lisää tämä toisen sovelluksen MCP-palvelinasetuksiin:"
+    }
   }
 }

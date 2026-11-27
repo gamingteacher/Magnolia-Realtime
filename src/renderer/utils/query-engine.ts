@@ -513,12 +513,14 @@ function textSearchDocument(
   // Surveys store their answers in formatData.survey, NOT in the
   // source's content (which is the raw CSV). Searching the CSV would
   // surface matches against header text and metadata cells, so scan
-  // each cell's cleaned text instead — that's what the user actually
-  // sees and codes against.
+  // each open-ended answer's cleaned text instead: what the user sees
+  // and codes, and what the word tools count. (A closed answer can't be
+  // coded; it's for filtering, by tags and the survey's choices.)
   const survey = (source.formatData as SurveyFormatData | undefined)?.survey
   if (survey) {
+    const openEnded = survey.questions.filter((q) => q.type === 'open-ended')
     for (const respondent of survey.respondents) {
-      for (const question of survey.questions) {
+      for (const question of openEnded) {
         if (cellScope && !cellScope.cellInScope(source.guid, respondent.id, question.id)) continue
         const cellText = buildCellText(respondent.answers[question.id])
         if (!cellText) continue
@@ -725,8 +727,10 @@ function buildSpatialSelections(
   for (const t of texts) {
     if (!t.searchText) continue
     if (survey) {
+      // Open-ended answers only, as in textSearchDocument.
+      const openEnded = survey.questions.filter((q) => q.type === 'open-ended')
       for (const respondent of survey.respondents) {
-        for (const question of survey.questions) {
+        for (const question of openEnded) {
           if (cellScope.hasConstraint && !cellScope.cellInScope(source.guid, respondent.id, question.id)) continue
           const cellText = buildCellText(respondent.answers[question.id])
           if (!cellText) continue
@@ -823,34 +827,6 @@ function evaluateCondition(
     case 'sameSentence':
       // Only valid as the whole query (see validateCondition in query-validate.ts).
       return false
-  }
-}
-
-/** Collect all code guids referenced in a condition tree */
-function collectReferencedCodes(condition: CodeCondition, out: Set<string>): void {
-  switch (condition.type) {
-    case 'code':
-      out.add(condition.codeGuid)
-      break
-    case 'any':
-      break // wildcard — no specific code to reference
-    case 'and':
-    case 'or':
-    case 'xor':
-      for (const c of condition.conditions) collectReferencedCodes(c, out)
-      break
-    case 'not':
-      collectReferencedCodes(condition.condition, out)
-      break
-    case 'overlap':
-    case 'inside':
-    case 'outside':
-    case 'before':
-    case 'followedBy':
-    case 'sameSentence':
-      collectReferencedCodes(condition.condition1, out)
-      collectReferencedCodes(condition.condition2, out)
-      break
   }
 }
 
@@ -960,7 +936,6 @@ function selectionMatchesCondition(
 
 /** Collect all matched code info from a condition tree (for display in results) */
 function collectMatchedCodes(
-  condition: CodeCondition,
   codeGuids: Set<string>,
   codeMap: Map<string, Code>
 ): QueryResult['matchedCodes'] {
@@ -1006,7 +981,7 @@ function findOverlapIntersections(
       seenRanges.add(timeKey)
       const allCodes = new Set([...selection.codings.map((c) => c.codeGuid), ...other.codings.map((c) => c.codeGuid)])
       const r = buildResult(source, { guid: selection.guid, startPosition: 0, endPosition: 0, timeRange: time, codings: [] }, content, allCodes, codeMap)
-      results.push({ ...r, matchedCodes: collectMatchedCodes(condition.condition1, allCodes, codeMap) })
+      results.push({ ...r, matchedCodes: collectMatchedCodes(allCodes, codeMap) })
       continue
     }
 
@@ -1038,7 +1013,7 @@ function findOverlapIntersections(
       matchedText,
       contextBefore: before,
       contextAfter: after,
-      matchedCodes: collectMatchedCodes(condition.condition1, allCodes, codeMap),
+      matchedCodes: collectMatchedCodes(allCodes, codeMap),
       // Survey intersections index into one cell's text; say which.
       surveyCell: selection.surveyCell
     })

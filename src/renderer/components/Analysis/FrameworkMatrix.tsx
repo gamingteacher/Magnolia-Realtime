@@ -65,6 +65,9 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { useAnalysisTabsStore } from '../../stores/analysis-tabs-store'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../i18n'
+import { isCodeDrag, draggedCodeGuids } from '../../utils/code-drag'
+import { keyActivate, dropZone } from '../../utils/key-activate'
+import { ZERO_CELL } from './zero-cell'
 
 interface Props {
   data: AnalysisInitData
@@ -120,22 +123,7 @@ const CELL_W = 260
 const GROUP_TINT = 'color-mix(in srgb, var(--text-secondary) 6%, var(--bg-panel))'
 const EMPTY_TINT = 'color-mix(in srgb, var(--text-secondary) 4%, var(--bg-panel))'
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  return e.dataTransfer.types.includes('application/x-magnolia-code') ||
-    e.dataTransfer.types.includes('application/x-magnolia-codes')
-}
 
-function parseDraggedCodes(e: React.DragEvent): string[] {
-  const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-  const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-  try {
-    let codes: { guid: string }[]
-    if (multiJson) codes = JSON.parse(multiJson)
-    else if (singleJson) codes = [JSON.parse(singleJson)]
-    else return []
-    return codes.map((c) => c.guid)
-  } catch { return [] }
-}
 
 /** True for anything the matrix accepts: codes, or a row source. The
  *  respondent payload is plain application/json, so (as with the
@@ -221,11 +209,11 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
   // Collapse state is saved with the analysis but is view state, so it
   // doesn't count as an unsaved change.
   const currentConfig = useMemo(() => ({ rows, codeGuids, summaries }), [rows, codeGuids, summaries])
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     rows: savedConfig?.rows ?? [],
     codeGuids: savedConfig?.codeGuids ?? [],
     summaries: savedConfig?.summaries ?? {}
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const codeMap = useMemo(() => new Map(data.codes.map((c) => [c.guid, c])), [data.codes])
@@ -290,7 +278,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
     if (!dirty || !savedRef.current) return
     const timer = setTimeout(() => persistSaved(nameRef.current.trim() || t('common.untitled')), 800)
     return () => clearTimeout(timer)
-  }, [dirty, persistSaved])
+  }, [dirty, persistSaved, t])
 
   // Collapse state isn't part of `dirty`, so the auto-save above never
   // fires for it alone; persist it directly once the analysis is saved.
@@ -370,7 +358,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
     e.preventDefault()
     setDropOver(false)
     if (isCodeDrag(e)) {
-      const guids = parseDraggedCodes(e)
+      const guids = draggedCodeGuids(e)
       setCodeGuids((prev) => [...prev, ...guids.filter((g) => !prev.includes(g))])
       return
     }
@@ -457,19 +445,19 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
     return out
   }, [data, codeGuids])
 
-  const confirmLoss = (message: string) => window.confirm(message)
+  const confirmLoss = useCallback((message: string) => window.api.askConfirm(message, t('common.remove')), [t])
 
-  const removeEntry = useCallback((row: DisplayRow) => {
+  const removeEntry = useCallback(async (row: DisplayRow) => {
     if (row.entryIndex === undefined) return
     const nextRows = rows.filter((_, i) => i !== row.entryIndex)
     const nextSummaries = pruneSummaries(nextRows, summaries)
-    if (Object.keys(nextSummaries).length < Object.keys(summaries).length && !confirmLoss(t('framework.confirmRemoveRow', { name: row.label }))) return
+    if (Object.keys(nextSummaries).length < Object.keys(summaries).length && !(await confirmLoss(t('framework.confirmRemoveRow', { name: row.label })))) return
     setRows(nextRows)
     setSummaries(nextSummaries)
     setCollapsed((prev) => prev.filter((p) => p !== row.path && !p.startsWith(row.path + '/')))
-  }, [rows, summaries, pruneSummaries])
+  }, [rows, pruneSummaries, summaries, confirmLoss, t])
 
-  const discardOrphan = useCallback((row: DisplayRow) => {
+  const discardOrphan = useCallback(async (row: DisplayRow) => {
     const topPath = row.path.split('/')[0]
     const nextRows = rows.map((entry) =>
       entryKey(entry) === topPath && 'kept' in entry
@@ -477,17 +465,17 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
         : entry
     )
     const nextSummaries = pruneSummaries(nextRows, summaries)
-    if (Object.keys(nextSummaries).length < Object.keys(summaries).length && !confirmLoss(t('framework.confirmRemoveRow', { name: row.label }))) return
+    if (Object.keys(nextSummaries).length < Object.keys(summaries).length && !(await confirmLoss(t('framework.confirmRemoveRow', { name: row.label })))) return
     setRows(nextRows)
     setSummaries(nextSummaries)
-  }, [rows, summaries, pruneSummaries])
+  }, [rows, pruneSummaries, summaries, confirmLoss, t])
 
-  const removeCode = useCallback((codeGuid: string) => {
+  const removeCode = useCallback(async (codeGuid: string) => {
     const hasText = Object.entries(summaries).some(([k, v]) => k.endsWith(`|${codeGuid}`) && v.trim() !== '')
-    if (hasText && !confirmLoss(t('framework.confirmRemoveColumn', { name: codeMap.get(codeGuid)?.name ?? t('framework.code') }))) return
+    if (hasText && !(await confirmLoss(t('framework.confirmRemoveColumn', { name: codeMap.get(codeGuid)?.name ?? t('framework.code') })))) return
     setCodeGuids((prev) => prev.filter((g) => g !== codeGuid))
     setSummaries((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.endsWith(`|${codeGuid}`))))
-  }, [summaries, codeMap])
+  }, [summaries, confirmLoss, t, codeMap])
 
   // ── Export ────────────────────────────────────────────────────────
 
@@ -506,7 +494,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
       ])
     }
     window.api.exportCsv(toCsv(out), 'framework-matrix.csv')
-  }, [data, rows, codeGuids, summaries, collapsed, codeMap])
+  }, [data, rows, codeGuids, summaries, collapsed, t, codeMap])
 
   // ── Render ────────────────────────────────────────────────────────
 
@@ -595,6 +583,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropOver(false)
         }}
+        {...dropZone(t('framework.dropHint'))}
         onDrop={(e) => {
           if (e.dataTransfer.types.includes(REORDER_MIME)) {
             e.preventDefault()
@@ -633,7 +622,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                         />
                         <span style={{ width: 8, height: 8, borderRadius: '50%', background: code?.color || '#888', flexShrink: 0 }} />
                         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{code?.name ?? t('framework.deletedCode')}</span>
-                        <span onClick={() => removeCode(cg)} title={t('framework.removeColumn')} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex' }}>
+                        <span {...keyActivate({ label: t('framework.removeColumn') })} onClick={() => removeCode(cg)} title={t('framework.removeColumn')} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex' }}>
                           <Icon icon={faXmark} style={{ fontSize: 10 }} />
                         </span>
                       </div>
@@ -664,7 +653,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                         <span style={{ width: HANDLE_W, flexShrink: 0 }} />
                       )}
                       {row.isGroup ? (
-                        <span onClick={() => toggleCollapsed(row.path)} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', width: 10, flexShrink: 0 }}>
+                        <span {...keyActivate({ expanded: !collapsed.includes(row.path) })} onClick={() => toggleCollapsed(row.path)} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', width: 10, flexShrink: 0 }}>
                           <Icon icon={collapsed.includes(row.path) ? faChevronRight : faChevronDown} style={{ fontSize: 10 }} />
                         </span>
                       ) : (
@@ -690,6 +679,7 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                       )}
                       {(row.entryIndex !== undefined || row.orphanOf) && (
                         <span
+                          {...keyActivate({ label: row.orphanOf ? t('framework.discardRow') : t('framework.removeRow') })}
                           onClick={() => (row.orphanOf ? discardOrphan(row) : removeEntry(row))}
                           title={row.orphanOf ? t('framework.discardRow') : t('framework.removeRow')}
                           style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', flexShrink: 0 }}
@@ -732,6 +722,8 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                           <textarea
                             ref={(el) => { if (el) textareas.current.set(textKey, el); else textareas.current.delete(textKey) }}
                             value={summaries[k] ?? ''}
+                            // The cell's row and column name it, for a screen reader.
+                            aria-label={`${row.label}, ${codeMap.get(cg)?.name ?? t('framework.deletedCode')}`}
                             onChange={(e) => setSummary(row, cg, e.target.value)}
                             onFocus={() => handleCellFocus(row, cg)}
                             onKeyDown={(e) => { if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur() }}
@@ -742,7 +734,8 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                               background: 'transparent', color: 'var(--text-primary)', font: 'inherit', lineHeight: 1.4,
                               // Grow with the text so the row gets taller instead of scrolling.
                               fieldSizing: 'content',
-                              opacity: count === 0 && !isSel ? 0.55 : 1,
+                              // Dimmed, still readable (4.5:1, WCAG AA).
+                              opacity: count === 0 && !isSel ? 0.75 : 1,
                               // While reordering, let dragover fall through to the
                               // matrix instead of showing a text caret in the cells.
                               pointerEvents: reordering ? 'none' : undefined
@@ -754,8 +747,8 @@ export function FrameworkMatrix({ data: propData, savedConfig, inTab }: Props) {
                               position: 'absolute', top: 5, insetInlineEnd: 6, pointerEvents: 'none',
                               fontSize: 9, fontWeight: 600, lineHeight: '14px', minWidth: 14, padding: '0 4px', textAlign: 'center',
                               borderRadius: 7, background: 'var(--bg-tertiary)',
-                              color: count === 0 ? 'var(--text-muted)' : 'var(--text-secondary)',
-                              opacity: count === 0 ? 0.6 : 1
+                              color: 'var(--text-secondary)',
+                              ...(count === 0 ? { ...ZERO_CELL, fontSize: 9 } : null)
                             }}
                           >
                             {formatNumber(count)}

@@ -106,6 +106,20 @@ fn base_source(n: Node, source_type: Option<&str>, path_attr: &str) -> Obj {
         o.insert("sourceType".into(), t.into());
     }
     set_opt(&mut o, "plainTextPath", attr(n, path_attr));
+    // Its description, which the reader makes a memo on it.
+    set_opt(&mut o, "_description", child_text(n, "Description").filter(|d| !d.trim().is_empty()));
+    // Codings of the whole document, which the reader puts on a passage
+    // (or area) covering all of it.
+    let whole: Vec<Value> = children(n, "Coding").map(parse_coding).collect();
+    if !whole.is_empty() {
+        o.insert("_documentCodings".into(), whole.into());
+    }
+    // A document's own variable values (as MAXQDA writes its document
+    // variables); the reader turns them into tags.
+    let values: Vec<Value> = children(n, "VariableValue").map(parse_variable_value).collect();
+    if !values.is_empty() {
+        o.insert("_refiVariableValues".into(), values.into());
+    }
     o
 }
 
@@ -137,6 +151,7 @@ fn rect_selection(n: Node, with_page: bool) -> Value {
         o.insert(k.into(), float_attr(n, k));
     }
     audit_fields(&mut o, n);
+    set_opt(&mut o, "description", child_text(n, "Description"));
     o.insert("codings".into(), codings(n));
     Value::Object(o)
 }
@@ -166,6 +181,7 @@ fn parse_video_selection(n: Node) -> Value {
     o.insert("begin".into(), ms("begin"));
     o.insert("end".into(), ms("end"));
     audit_fields(&mut o, n);
+    set_opt(&mut o, "description", child_text(n, "Description"));
     o.insert("codings".into(), codings(n));
     Value::Object(o)
 }
@@ -210,6 +226,7 @@ fn parse_transcript(n: Node) -> Option<Value> {
                 Some(guid_attr(ts, "creatingUser")).filter(|s| !s.is_empty()),
             );
             set_opt(&mut o, "creationDateTime", attr(ts, "creationDateTime"));
+            set_opt(&mut o, "description", child_text(ts, "Description"));
             o.insert("codings".into(), codings(ts));
             Value::Object(o)
         })
@@ -244,6 +261,15 @@ fn parse_audio_source(n: Node) -> Value {
     let mut o = base_source(n, Some("audio"), "path");
     audit_fields(&mut o, n);
     o.insert("selections".into(), json!([]));
+    // Coded stretches of the recording: an <AudioSelection> has the same
+    // begin / end (ms) as a <VideoSelection>, and the reader turns both into
+    // time-range selections.
+    let raw: Vec<Value> = children(n, "AudioSelection")
+        .map(parse_video_selection)
+        .collect();
+    if !raw.is_empty() {
+        o.insert("_rawVideoSelections".into(), raw.into());
+    }
     if let Some(t) = parse_transcript(n) {
         o.insert("_refiTranscript".into(), t);
     }
@@ -260,6 +286,28 @@ fn parse_pdf_source(n: Node) -> Value {
     let repr = child(n, "Representation");
     if let Some(p) = repr.and_then(|r| attr(r, "plainTextPath")) {
         o.insert("_representationPlainTextPath".into(), p.into());
+    }
+    // Or its text held inline.
+    if let Some(t) = repr.and_then(|r| child_text(r, "PlainTextContent")) {
+        o.insert("_representationText".into(), t.into());
+    }
+    // The text representation's description and whole-document codings
+    // are the PDF's.
+    if let Some(r) = repr {
+        if let Some(d) = child_text(r, "Description").filter(|d| !d.trim().is_empty()) {
+            let both = match o.get("_description").and_then(Value::as_str) {
+                Some(first) if first.trim() != d.trim() => format!("{first}\n\n{d}"),
+                Some(first) => first.to_string(),
+                None => d,
+            };
+            o.insert("_description".into(), both.into());
+        }
+        let whole: Vec<Value> = children(r, "Coding").map(parse_coding).collect();
+        if !whole.is_empty() {
+            let mut all = o.get("_documentCodings").and_then(Value::as_array).cloned().unwrap_or_default();
+            all.extend(whole);
+            o.insert("_documentCodings".into(), all.into());
+        }
     }
     let raw: Vec<Value> = children(n, "PDFSelection")
         .map(|s| rect_selection(s, true))
@@ -302,11 +350,17 @@ fn parse_variable_value(n: Node) -> Value {
     if let Some(t) = child_text(n, "TextValue") {
         o.insert("textValue".into(), t.into());
     } else if let Some(b) = child_text(n, "BooleanValue") {
-        o.insert("booleanValue".into(), (b == "true").into());
+        // xs:boolean: "true"/"false" or "1"/"0".
+        let b = b.trim();
+        o.insert("booleanValue".into(), (b == "true" || b == "1").into());
     } else if let Some(i) = child_text(n, "IntegerValue") {
         o.insert("integerValue".into(), js_number(&i));
     } else if let Some(f) = child_text(n, "FloatValue") {
         o.insert("floatValue".into(), js_number(&f));
+    } else if let Some(d) = child_text(n, "DateValue") {
+        o.insert("dateValue".into(), d.trim().into());
+    } else if let Some(d) = child_text(n, "DateTimeValue") {
+        o.insert("dateTimeValue".into(), d.trim().into());
     }
     Value::Object(o)
 }
@@ -324,6 +378,7 @@ fn parse_case(n: Node) -> Value {
     json!({
         "guid": guid_attr(n, "guid"),
         "name": attr(n, "name").unwrap_or_default(),
+        "description": child_text(n, "Description"),
         "sourceRefGuids": children(n, "SourceRef").map(|r| guid_attr(r, "targetGUID")).collect::<Vec<_>>(),
         "values": children(n, "VariableValue").map(parse_variable_value).collect::<Vec<_>>(),
     })
@@ -431,6 +486,111 @@ fn scan_note_refs(src: Node, anchors: &mut Map<String, Value>) {
     for repr in children(src, "Representation") {
         scan(repr);
     }
+    // On an area of a PDF or picture, or a passage of a transcript: the
+    // reader attaches it once that area or passage is in place.
+    let mut on_selection = |sel: Node| {
+        for nr in children(sel, "NoteRef") {
+            anchors.insert(
+                guid_attr(nr, "targetGUID"),
+                json!({ "sourceGuid": source_guid, "selectionGuid": guid_attr(sel, "guid") }),
+            );
+        }
+    };
+    for sel in children(src, "PDFSelection").chain(children(src, "PictureSelection")) {
+        on_selection(sel);
+    }
+    for t in children(src, "Transcript") {
+        for sel in children(t, "TranscriptSelection") {
+            on_selection(sel);
+        }
+    }
+}
+
+const SOURCES: [&str; 5] = ["TextSource", "PDFSource", "PictureSource", "AudioSource", "VideoSource"];
+
+/// What a file holds that Magnolia can't keep, by kind: how many of each.
+/// Opening the file is fine, but saving it over the original leaves these
+/// out, so the app tells the user (and suggests Save As). Only things
+/// Magnolia never writes itself are counted, so its own projects report
+/// nothing.
+pub fn not_kept(proj: Node) -> Map<String, Value> {
+    let name = |n: Node| n.tag_name().name().to_string();
+    let parent = |n: Node| n.parent_element().map(name).unwrap_or_default();
+    let within = |n: Node, tag: &str| n.ancestors().skip(1).any(|a| a.is_element() && a.tag_name().name() == tag);
+    let edge_links: std::collections::HashSet<String> = proj
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "Edge")
+        .filter_map(|e| attr(e, "representedGUID").map(|g| normalize_guid(Some(&g))))
+        .collect();
+    let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
+    for n in proj.descendants().filter(Node::is_element) {
+        let kind = match n.tag_name().name() {
+            // Links between items, except those a map's arrows stand for.
+            "Link" if !attr(n, "guid").is_some_and(|g| edge_links.contains(&normalize_guid(Some(&g)))) => Some("links"),
+            // A coding of a whole recording with no transcript to put it on
+            // (a whole document's is kept as a passage covering all of it).
+            "Coding"
+                if ["AudioSource", "VideoSource"].contains(&parent(n).as_str())
+                    && n.parent_element().is_some_and(|m| child(m, "Transcript").is_none()) =>
+            {
+                Some("documentCodings")
+            }
+            // Codings inside memos.
+            "Coding" if within(n, "Note") => Some("memoCodings"),
+            // Text attached to a picture, or to an area of a PDF (if there's
+            // any: text, a text file, or coding in it).
+            "TextDescription" | "Representation"
+                if (name(n) == "TextDescription" || parent(n) == "PDFSelection")
+                    && (child_text(n, "PlainTextContent").is_some_and(|t| !t.trim().is_empty())
+                        || attr(n, "plainTextPath").is_some_and(|p| !p.is_empty())
+                        || child(n, "PlainTextSelection").is_some()
+                        || child(n, "Coding").is_some()) =>
+            {
+                Some("attachedTexts")
+            }
+            // A memo attached where Magnolia can't attach one: to a code, a
+            // coding, a link, a memo or a stretch of a recording. (On a
+            // document, a passage of its text or transcript, or an area of a
+            // PDF or picture, it is kept.)
+            "NoteRef" => {
+                let p = parent(n);
+                let on_document = SOURCES.contains(&p.as_str())
+                    || (["PDFSelection", "PictureSelection", "TranscriptSelection"].contains(&p.as_str())
+                        && !within(n, "Note"));
+                let on_passage = p == "PlainTextSelection"
+                    && n.parent_element().and_then(|s| s.parent_element()).is_some_and(|d| {
+                        let t = name(d);
+                        t == "TextSource" || (t == "Representation" && d.parent_element().is_some_and(|x| name(x) == "PDFSource"))
+                    });
+                let on_project = p == "Project";
+                (!on_document && !on_passage && !on_project && !within(n, "Note")).then_some("memoAttachments")
+            }
+            // Descriptions of transcripts, memos and variables (Magnolia's
+            // own survey variables excepted); a document's becomes a memo.
+            "Description" if n.text().is_some_and(|t| !t.trim().is_empty()) => {
+                let p = parent(n);
+                let in_attached_text = p == "Representation" && n.parent_element().and_then(|r| r.parent_element()).is_some_and(|x| name(x) == "PDFSelection");
+                let own_variable = p == "Variable" && n.text().is_some_and(|t| t.trim_start().starts_with("magnolia:v1:"));
+                let of_document = SOURCES.contains(&p.as_str())
+                    || (p == "Representation" && n.parent_element().and_then(|r| r.parent_element()).is_some_and(|x| name(x) == "PDFSource"));
+                (!of_document && (["Transcript", "Note", "Representation"].contains(&p.as_str()) || p == "Variable")
+                    && !own_variable
+                    && !in_attached_text)
+                    .then_some("descriptions")
+            }
+            // A case's links to codes and to passages.
+            "CodeRef" | "SelectionRef" if parent(n) == "Case" => Some("caseLinks"),
+            // Memos in sets.
+            "MemberNote" => Some("setMemos"),
+            // A recording's transcripts after the first.
+            "Transcript" if n.prev_sibling_element().is_some_and(|p| name(p) == "Transcript") => Some("extraTranscripts"),
+            _ => None,
+        };
+        if let Some(k) = kind {
+            *counts.entry(k).or_default() += 1;
+        }
+    }
+    counts.into_iter().map(|(k, v)| (k.to_string(), v.into())).collect()
 }
 
 pub fn deserialize_project(xml: &str) -> Result<Value, String> {
@@ -535,6 +695,8 @@ pub fn deserialize_project(xml: &str) -> Result<Value, String> {
                 attr(n, "name").unwrap_or_else(|| "Memo".into()).into(),
             );
             set_opt(&mut o, "plainTextPath", attr(n, "plainTextPath"));
+            // A note's text may also be inline (the schema allows either).
+            set_opt(&mut o, "plainTextContent", child_text(n, "PlainTextContent"));
             set_opt(&mut o, "creationDateTime", attr(n, "creationDateTime"));
             set_opt(&mut o, "modifiedDateTime", attr(n, "modifiedDateTime"));
             Value::Object(o)
@@ -594,5 +756,9 @@ pub fn deserialize_project(xml: &str) -> Result<Value, String> {
     }
     transient(&mut o, "_refiGraphs", refi_graphs);
     transient(&mut o, "_refiLinks", refi_links);
+    let left_out = not_kept(proj);
+    if !left_out.is_empty() {
+        o.insert("notKept".into(), Value::Object(left_out));
+    }
     Ok(Value::Object(o))
 }

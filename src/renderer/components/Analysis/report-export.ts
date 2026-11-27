@@ -233,12 +233,12 @@ const EXPORT_CSS = `
      sentence case — not the old grey all-caps. */
   .report-item-head { font-size: 12px; font-weight: 600; color: #333; margin: 0 0 7px 0; }
   /* The Contents number echoed on each body heading so the two agree. */
-  .report-item-num { color: #888; font-weight: 600; font-variant-numeric: tabular-nums; margin-inline-end: 3px; }
+  .report-item-num { color: #666; font-weight: 600; font-variant-numeric: tabular-nums; margin-inline-end: 3px; }
   .report-text { font-size: 11px; color: #222; }
   .report-text p { margin: 0 0 6px 0; }
   .report-text u { text-decoration: underline; }
   .report-quote { border-inline-start: 3px solid #ccc; padding: 2px 0 2px 12px; margin: 0; color: #333; }
-  .report-quote .src { display: block; font-style: normal; font-size: 10px; color: #888; margin-top: 4px; }
+  .report-quote .src { display: block; font-style: normal; font-size: 10px; color: #666; margin-top: 4px; }
   .report-memo .memo-content { font-size: 11px; color: #222; }
   /* Every document starts on a fresh page, and — unlike the other blocks,
      which avoid breaking — a document's content (full text, a long
@@ -249,7 +249,7 @@ const EXPORT_CSS = `
      across pages so a long open-ended question isn't trapped on one. */
   .report-survey-inline { break-inside: auto; page-break-inside: auto; }
   .report-document .doc-content { font-size: 11px; color: #222; white-space: pre-wrap; unicode-bidi: plaintext; }
-  .report-survey-sub { font-size: 10px; color: #888; margin: 0 0 8px; }
+  .report-survey-sub { font-size: 10px; color: #666; margin: 0 0 8px; }
   /* Embedded media (image source / video first frame). Width/height caps
      that scale each to fit the page are injected per-export (they depend
      on the chosen paper size). */
@@ -288,9 +288,11 @@ function pageMetrics(): { h: number; w: number } {
  *  Chromium printToPDF has no target-counter — and writes the numbers in.
  *  Pagination is simulated over the body's flow blocks (the report blocks
  *  are break-inside:avoid, so a block that won't fit jumps to the next
- *  page), starting after the TOC's own page break. */
+ *  page), starting after the TOC's own page break. It's handed to the print
+ *  window apart from the HTML (which is built from project content and so
+ *  may run no script of its own), and allowed there by a one-time nonce. */
 function buildExportScript(pageH: number, pageW: number): string {
-  return `<script>
+  return `
 (function () {
   var PAGE_H = ${pageH}, PAGE_W = ${pageW};
   if (PAGE_W > 0) document.body.style.width = PAGE_W + 'px';
@@ -336,7 +338,7 @@ function buildExportScript(pageH: number, pageW: number): string {
     if (pageOf[id] != null) spans[s].textContent = pageOf[id];
   }
 })();
-</script>`
+`
 }
 
 /** Hierarchical number (1, 1.1, 1.1.1) and indent depth for every item
@@ -398,13 +400,13 @@ function buildReportBody(items: ReportItem[], assets: Map<string, DocAsset>): st
     : ''
 
   const body = items.map((it) => renderItem(it, assets, numbers.get(it.id)?.num ?? '')).join('')
-  const { h, w } = pageMetrics()
+  const { h } = pageMetrics()
   // Cap embedded media to the page box so an image / PDF page / video frame
   // scales down to fit (a little headroom leaves room for the document
   // heading that shares the first page). Injected here because the cap
   // depends on the user's chosen paper size.
   const mediaCss = `<style>.report-media-img,.report-pdf-img{max-width:100%;max-height:${Math.max(120, h - 30)}px;}</style>`
-  return mediaCss + tocHtml + body + buildExportScript(h, w)
+  return mediaCss + tocHtml + body
 }
 
 function renderItem(item: ReportItem, assets: Map<string, DocAsset>, num: string): string {
@@ -617,7 +619,29 @@ export async function exportReportPdf(
   const exportedAt = formatDateTime(new Date())
   const html = buildReportHtml(title, items, exportedAt, assets)
   const safeName = (title.trim() || t('reports.report')).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 80) || t('reports.report')
-  return exportPdfWithHeader(html, safeName, t('reports.exportDialog'))
+  const { h, w } = pageMetrics()
+  return exportPdfWithHeader(html, safeName, t('reports.exportDialog'), undefined, undefined, buildExportScript(h, w))
+}
+
+/** The report's page for the live preview, as the PDF has it. Pictures,
+ *  video frames and PDF pages are the slow part, so they're kept in
+ *  `cache` between calls and only those not there yet are resolved. */
+export async function buildReportPreviewHtml(
+  title: string,
+  items: ReportItem[],
+  cache: Map<string, DocAsset>
+): Promise<string> {
+  const missing = items.filter((it) => it.kind === 'document' && !cache.has(it.refGuid))
+  if (missing.length) for (const [k, v] of await resolveDocAssets(missing)) cache.set(k, v)
+  if (items.some((it) => it.kind === 'analysis' && it.toolType === 'code-frequencies')) {
+    await loadAllPageSizes(useDocumentStore.getState().sources)
+  }
+  return buildReportHtml(title, items, formatDateTime(new Date()), cache)
+}
+
+/** The width of a report's page, inside its margins, in CSS pixels. */
+export function reportPageWidth(): number {
+  return pageMetrics().w
 }
 
 // ── Media resolution ───────────────────────────────────────────────
@@ -625,7 +649,7 @@ export async function exportReportPdf(
 /** Pre-resolved binary media for a document source, baked into the export
  *  HTML as data URLs. Text-based sources (text/markdown/audio transcript/
  *  survey) need no entry. */
-type DocAsset =
+export type DocAsset =
   | { kind: 'image'; dataUrl: string }
   | { kind: 'pdf'; pages: string[] }
   | { kind: 'video'; frame: string | null }
@@ -681,48 +705,46 @@ function bytesToDataUrl(buf: ArrayBuffer, mime: string): string {
   return `data:${mime};base64,${btoa(binary)}`
 }
 
-/** Load a video off disk and grab its first frame as a PNG data URL.
- *  Resolves null on any failure (decode error, no codec, timeout) so the
- *  export still produces a frame-less video entry. */
+/** Stream a video and grab its first frame as a PNG data URL. Resolves
+ *  null on any failure (decode error, no codec, timeout) so the export
+ *  still produces a frame-less video entry. */
 function captureVideoFirstFrame(filePath: string, mimeType?: string): Promise<string | null> {
-  return window.api.readVideoFile(filePath).then(
-    (buf) =>
-      new Promise<string | null>((resolve) => {
-        const url = URL.createObjectURL(new Blob([buf], { type: mimeType || 'video/mp4' }))
-        const video = document.createElement('video')
-        let done = false
-        const finish = (result: string | null) => {
-          if (done) return
-          done = true
-          URL.revokeObjectURL(url)
-          resolve(result)
-        }
-        const timer = setTimeout(() => finish(null), 8000)
-        const capture = () => {
-          try {
-            const canvas = document.createElement('canvas')
-            canvas.width = video.videoWidth || 640
-            canvas.height = video.videoHeight || 360
-            const ctx = canvas.getContext('2d')
-            if (!ctx) { clearTimeout(timer); return finish(null) }
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-            clearTimeout(timer)
-            finish(canvas.toDataURL('image/png'))
-          } catch {
-            clearTimeout(timer)
-            finish(null)
-          }
-        }
-        video.muted = true
-        video.preload = 'auto'
-        video.addEventListener('error', () => { clearTimeout(timer); finish(null) }, { once: true })
-        video.addEventListener('seeked', capture, { once: true })
-        // Nudge off zero so a frame is guaranteed decoded before we draw.
-        video.addEventListener('loadeddata', () => {
-          try { video.currentTime = Math.min(0.1, (video.duration || 1) / 2) } catch { capture() }
-        }, { once: true })
-        video.src = url
-      }),
-    () => null
-  )
+  return new Promise<string | null>((resolve) => {
+    const video = document.createElement('video')
+    let done = false
+    const finish = (result: string | null) => {
+      if (done) return
+      done = true
+      video.removeAttribute('src')
+      video.load()
+      resolve(result)
+    }
+    const timer = setTimeout(() => finish(null), 8000)
+    const capture = () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = video.videoWidth || 640
+        canvas.height = video.videoHeight || 360
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { clearTimeout(timer); return finish(null) }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        clearTimeout(timer)
+        finish(canvas.toDataURL('image/png'))
+      } catch {
+        clearTimeout(timer)
+        finish(null)
+      }
+    }
+    // The stream is another origin: CORS keeps the canvas readable.
+    video.crossOrigin = 'anonymous'
+    video.muted = true
+    video.preload = 'auto'
+    video.addEventListener('error', () => { clearTimeout(timer); finish(null) }, { once: true })
+    video.addEventListener('seeked', capture, { once: true })
+    // Nudge off zero so a frame is guaranteed decoded before we draw.
+    video.addEventListener('loadeddata', () => {
+      try { video.currentTime = Math.min(0.1, (video.duration || 1) / 2) } catch { capture() }
+    }, { once: true })
+    video.src = window.api.mediaUrl(filePath, mimeType || 'video/mp4')
+  })
 }

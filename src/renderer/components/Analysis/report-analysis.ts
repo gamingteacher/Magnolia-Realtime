@@ -12,7 +12,7 @@
 import { buildAnalysisInitData } from '../../utils/build-analysis-init-data'
 import {
   applySurveyCellScope,
-  resolveFilteredSources,
+  filteredSourcesOf,
   countCodeInSource,
   codeFrequencyInSource,
   sizeEstimated,
@@ -51,7 +51,7 @@ import { escHtml } from '../../utils/pdf-export'
 import { visualBoxHex } from '../../utils/code-colours'
 import { TOOL_REGISTRY } from '../../utils/tool-registry'
 import { useProjectStore } from '../../stores/project-store'
-import type { AnalysisInitData, QueryResult } from '../../models/types'
+import type { AnalysisInitData, Query } from '../../models/types'
 import type { AnalysisItemOptions, ReportItem } from './report-export'
 import { t, formatPercent, formatFixed, formatNumber } from '../../i18n'
 
@@ -63,11 +63,12 @@ export const REPORT_TABLE_CSS = `
   table.report-table th.rowhead, table.report-table td.rowhead { text-align: start; font-weight: 600; }
   table.report-table th { background: #f3f4f6; color: #555; font-size: 9px; font-weight: 600; }
   table.report-table td.zero { color: #bbb; }
+  table.report-table tr.total td { border-top: 2px solid #aab4c0; font-weight: 700; background: #eef1f5; }
   .report-note { font-size: 10px; color: #555; margin: 2px 0 4px 0; }
   table.report-co td.co-seq { text-align: start; white-space: normal; line-height: 1.8; }
   .co-chip { display: inline-block; white-space: nowrap; }
   .co-chip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 3px; vertical-align: middle; }
-  .co-arrow { color: #aaa; margin: 0 5px; }
+  .co-arrow { color: #767676; margin: 0 5px; }
   /* Grid tables, matching the on-screen Codes-in-Documents / Results-in-
      Documents / Co-Occurrences look: rotated headers, fixed 50x32 cells,
      subtotal / band tints, and (in Visual mode) sized colour boxes. */
@@ -275,7 +276,7 @@ function codesInDocumentsHtml(config: any, options: AnalysisItemOptions): string
   const codeGuids: string[] = config?.codeGuids ?? []
   if (codeGuids.length === 0) return `<div class="empty">${escHtml(t('reports.noCodes'))}</div>`
   const { data, docFilter } = scopedData('codes-in-documents', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const sourceMap = new Map<string, string>(data.sources.map((s) => [s.guid, s.name]))
   const codeMap = new Map(data.codes.map((c) => [c.guid, c]))
   const { columns, headerGroups } = buildSurveyAwareColumns(config?.groupBy ?? [], data, filtered, sourceMap)
@@ -301,7 +302,7 @@ function resultsInDocumentsHtml(config: any, options: AnalysisItemOptions): stri
 
   const data = buildAnalysisInitData('results-in-documents')
 
-  const queryMap = new Map<string, { name: string; query?: any }>()
+  const queryMap = new Map<string, { name: string; query?: Query }>()
   for (const sq of data.savedQueries || []) queryMap.set(sq.guid, { name: sq.name, query: sq.query })
   const sourceMap = new Map<string, string>(data.sources.map((s) => [s.guid, s.name]))
 
@@ -326,11 +327,11 @@ function resultsInDocumentsHtml(config: any, options: AnalysisItemOptions): stri
 
 // ── Code Frequencies (percentage grid, no totals/subtotals) ─────────
 
-function codeFrequenciesHtml(config: any, options: AnalysisItemOptions): string {
+function codeFrequenciesHtml(config: any, _options: AnalysisItemOptions): string {
   const codeGuids: string[] = config?.codeGuids ?? []
   if (codeGuids.length === 0) return `<div class="empty">${escHtml(t('reports.noCodes'))}</div>`
   const { data, docFilter } = scopedData('code-frequencies', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const sourceMap = new Map<string, string>(data.sources.map((s) => [s.guid, s.name]))
   const codeMap = new Map(data.codes.map((c) => [c.guid, c]))
   const { columns } = buildSurveyAwareColumns(config?.groupBy ?? [], data, filtered, sourceMap, { includeSubtotals: false })
@@ -369,7 +370,7 @@ function codeCoOccurrencesHtml(config: any, options: AnalysisItemOptions): strin
   const colCodeGuids: string[] = config?.colCodeGuids ?? []
   if (rowCodeGuids.length === 0 || colCodeGuids.length === 0) return `<div class="empty">${escHtml(t('reports.noCodes'))}</div>`
   const { data, docFilter } = scopedData('code-cooccurrences', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const codeMap = new Map(data.codes.map((c) => [c.guid, c]))
 
   let matrix = rowCodeGuids.map((rg) => colCodeGuids.map((cg) => (rg === cg ? 0 : countCoOccurrences(data, filtered, rg, cg))))
@@ -464,7 +465,7 @@ function codeOrdersHtml(config: any, _options: AnalysisItemOptions): string {
   const codeGuids: string[] = config?.codeGuids ?? []
   if (codeGuids.length === 0) return `<div class="empty">${escHtml(t('reports.noCodes'))}</div>`
   const { data, docFilter } = scopedData('code-orders', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const sourceMap = new Map<string, string>(data.sources.map((s) => [s.guid, s.name]))
   const codeMap = new Map(data.codes.map((c) => [c.guid, { name: c.name, color: c.color }]))
   const { columns: rows } = buildSurveyAwareColumns(config?.groupBy ?? [], data, filtered, sourceMap, { includeSubtotals: false })
@@ -479,7 +480,7 @@ function codeOrdersHtml(config: any, _options: AnalysisItemOptions): string {
       return `<tr><td class="rowhead">${escHtml(row.label)}</td><td class="co-seq">${orderedCodeChips(rd, row.sourceGuids, codeGuids, codeMap)}</td></tr>`
     })
     .join('')
-  return `<div class="report-wide"><table class="report-table report-co"><thead><tr><th class="rowhead">Document</th><th class="rowhead">Order of codes</th></tr></thead><tbody>${body}</tbody></table></div>`
+  return `<div class="report-wide"><table class="report-table report-co"><thead><tr><th class="rowhead">${escHtml(t('reports.document'))}</th><th class="rowhead">${escHtml(t('reports.codeOrder'))}</th></tr></thead><tbody>${body}</tbody></table></div>`
 }
 
 // ── Word Frequencies visualisations (bar chart + word cloud) ───────
@@ -606,7 +607,7 @@ type WordSeries = AnalysisColumn & { codeGuid?: string; queryGuid?: string; colo
 
 function wordFrequenciesHtml(config: any, options: AnalysisItemOptions): string {
   const { data, docFilter } = scopedData('word-frequencies', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const sourceMap = new Map<string, string>(data.sources.map((s) => [s.guid, s.name]))
   const filter = wordFilter(config?.includeWords ?? '', config?.excludeWords ?? '')
   const wordCount: number = config?.wordCount ?? 30
@@ -680,7 +681,7 @@ const COMBINATION_ROWS = 30
 function wordCombinationsHtml(config: any): string {
   const cfg = { ...defaultCombinationsConfig(), ...config }
   const { data, docFilter } = scopedData('word-combinations', config)
-  const filtered = resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids ?? [], docFilter.typeInclude ?? [], docFilter.typeExclude ?? [])
+  const filtered = filteredSourcesOf(data, docFilter)
   const known = new Set(data.codes.map((c) => c.guid))
   const codeSets = new Map<string, Set<string>>()
   for (const g of cfg.codeGuids as string[]) if (known.has(g)) codeSets.set(g, codeSet(data.codes, g, cfg.includeSubcodes))
@@ -777,7 +778,8 @@ function intercoderHtml(config: any): string {
   const head1 = `<tr><th class="rowhead" rowspan="2">${escHtml(t('intercoder.code'))}</th>${headerGroups(snap, cols).map((g) => `<th${g.span > 1 ? ` colspan="${g.span}"` : ''}>${escHtml(g.label)}</th>`).join('')}</tr>`
   const head2 = `<tr>${cols.map((c) => `<th>${escHtml(metricLabel(c.metric))}</th>`).join('')}</tr>`
   const body = tableRows(snap, new Set())
-    .map((r) => `<tr><td class="rowhead">${escHtml(r.label)}</td>${cols.map((c) => {
+    // The overall row is the table's total, styled as the other tools' Total rows.
+    .map((r) => `<tr${r.kind === 'overall' ? ' class="total"' : ''}><td class="rowhead">${escHtml(r.label)}</td>${cols.map((c) => {
       const v = metricValue(r.cell, c, snap.measure)
       const d = alphaChange(r.cell, c, snap.measure)
       return `<td${v === null ? ' class="zero"' : ''}>${escHtml(formatMetric(v, c.metric))}${d === null ? '' : ` (${escHtml(formatChange(d))})`}</td>`

@@ -1,14 +1,10 @@
 import { useState, useMemo, useCallback } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs } from '../../models/types'
+import type { AnalysisInitData } from '../../models/types'
 import { Icon, faSquaresIntersect } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
-import {
-  emptyDocumentFilter,
-  type DocumentFilterState
-} from '../DocumentSelector/DocumentSelector'
+import { type DocumentFilterState } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
 import { documentFilterFromConfig } from './documents-filter'
-import { truncate, countCoOccurrences, toCsv, pctOfTotal, csvPctOfTotal, resolveFilteredSources, applySurveyCellScope, binarizeGrid } from './analysis-helpers'
+import { truncate, countCoOccurrences, toCsv, pctOfTotal, csvPctOfTotal, filteredSourcesOf, applySurveyCellScope, binarizeGrid, cellScopeOf } from './analysis-helpers'
 import type { QuestionScopeRef } from './survey-grouping'
 import { generateGuid } from '../../utils/guid'
 import { useLiveAnalysisData } from './use-live-analysis-data'
@@ -21,6 +17,11 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { visualBoxColour } from '../../utils/code-colours'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../i18n'
+import { isCodeDrag, draggedCodeGuids } from '../../utils/code-drag'
+import type { CellScope } from '../../utils/narrow-query'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
+import { keyActivate, dropZone } from '../../utils/key-activate'
+import { ZERO_CELL } from './zero-cell'
 
 interface Props {
   data: AnalysisInitData
@@ -33,23 +34,7 @@ interface Props {
   }
 }
 
-/** Parse dragged code guids from a drag event. */
-function parseDraggedCodes(e: React.DragEvent): string[] {
-  const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-  const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-  try {
-    let codes: { guid: string }[]
-    if (multiJson) codes = JSON.parse(multiJson)
-    else if (singleJson) codes = [JSON.parse(singleJson)]
-    else return []
-    return codes.map((c) => c.guid)
-  } catch { return [] }
-}
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  return e.dataTransfer.types.includes('application/x-magnolia-code') ||
-    e.dataTransfer.types.includes('application/x-magnolia-codes')
-}
 
 const dropZoneStyle: React.CSSProperties = {
   padding: '8px 12px',
@@ -78,11 +63,12 @@ function CodeDropZone({ label, onDrop: onDropCodes, existingGuids }: {
       style={{ ...dropZoneStyle, ...(over ? dropZoneActiveStyle : {}), flex: 1 }}
       onDragOver={(e) => { if (isCodeDrag(e)) { e.preventDefault(); setOver(true) } }}
       onDragLeave={() => setOver(false)}
+      {...dropZone(label)}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
         setOver(false)
-        const guids = parseDraggedCodes(e)
+        const guids = draggedCodeGuids(e)
         const existing = new Set(existingGuids)
         const newGuids = guids.filter((g) => !existing.has(g))
         if (newGuids.length > 0) onDropCodes(newGuids)
@@ -95,6 +81,7 @@ function CodeDropZone({ label, onDrop: onDropCodes, existingGuids }: {
 
 export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.codeCooccurrences.label'))
   const [docFilter, setDocFilter] = useState<DocumentFilterState>(documentFilterFromConfig(savedConfig))
   const [rowCodeGuids, setRowCodeGuids] = useState<string[]>(savedConfig?.rowCodeGuids ?? [])
   const [colCodeGuids, setColCodeGuids] = useState<string[]>(savedConfig?.colCodeGuids ?? [])
@@ -122,11 +109,11 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
     () => ({ rowCodeGuids, colCodeGuids, docFilter }),
     [rowCodeGuids, colCodeGuids, docFilter]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     rowCodeGuids: savedConfig?.rowCodeGuids ?? [],
     colCodeGuids: savedConfig?.colCodeGuids ?? [],
     docFilter: documentFilterFromConfig(savedConfig),
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -136,17 +123,13 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
 
   // Survey-cell scope carried into a generated drill-down query so it
   // re-runs against the same subset the table reflects.
-  const surveyScope = useCallback((): SurveyCellScopeArgs | undefined => {
-    const { questionScope, respondentScope } = docFilter
-    if (!questionScope?.length && !respondentScope?.length) return undefined
-    return { questionScope, respondentScope }
-  }, [docFilter])
+  const surveyScope = useCallback((): CellScope | undefined => cellScopeOf(docFilter), [docFilter])
 
   const codeMap = useMemo(() => {
     const m = new Map<string, { name: string; color?: string; parentGuid?: string }>()
@@ -199,7 +182,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
 
   const handleGridDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
-    const guids = parseDraggedCodes(e)
+    const guids = draggedCodeGuids(e)
     if (guids.length === 0) return
     setRowCodeGuids((prev) => {
       const existing = new Set(prev)
@@ -215,24 +198,24 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
     if (rowCodeGuids[rowIdx] === colCodeGuids[colIdx]) return
     const val = matrix[rowIdx][colIdx]
     if (val === 0) return
-    window.api.sendAnalysisAction('run-cooccurrence-query', rowCodeGuids[rowIdx], colCodeGuids[colIdx], filteredSourceGuids, surveyScope())
+    window.api.sendAnalysisAction('run-cooccurrence-query', [rowCodeGuids[rowIdx]], [colCodeGuids[colIdx]], filteredSourceGuids, surveyScope())
   }, [matrix, rowCodeGuids, colCodeGuids, filteredSourceGuids, surveyScope])
 
   const handleRowTotalClick = useCallback((rowIdx: number) => {
     if (rowTotals[rowIdx] === 0) return
-    // Show all occurrences of this row's code across filtered docs
-    window.api.sendAnalysisAction('run-code-in-doc-query', rowCodeGuids[rowIdx], filteredSourceGuids, filteredSourceGuids, surveyScope())
-  }, [rowTotals, rowCodeGuids, filteredSourceGuids, surveyScope])
+    // Where this row's code overlaps any of the columns' codes: what the
+    // total adds up.
+    window.api.sendAnalysisAction('run-cooccurrence-query', [rowCodeGuids[rowIdx]], colCodeGuids, filteredSourceGuids, surveyScope())
+  }, [rowTotals, rowCodeGuids, colCodeGuids, filteredSourceGuids, surveyScope])
 
   const handleColTotalClick = useCallback((colIdx: number) => {
     if (colTotals[colIdx] === 0) return
-    window.api.sendAnalysisAction('run-code-in-doc-query', colCodeGuids[colIdx], filteredSourceGuids, filteredSourceGuids, surveyScope())
-  }, [colTotals, colCodeGuids, filteredSourceGuids, surveyScope])
+    window.api.sendAnalysisAction('run-cooccurrence-query', rowCodeGuids, [colCodeGuids[colIdx]], filteredSourceGuids, surveyScope())
+  }, [colTotals, rowCodeGuids, colCodeGuids, filteredSourceGuids, surveyScope])
 
   const handleGrandTotalClick = useCallback(() => {
     if (grandTotal === 0) return
-    const allGuids = Array.from(new Set([...rowCodeGuids, ...colCodeGuids]))
-    window.api.sendAnalysisAction('run-codes-in-doc-query', allGuids, filteredSourceGuids, surveyScope())
+    window.api.sendAnalysisAction('run-cooccurrence-query', rowCodeGuids, colCodeGuids, filteredSourceGuids, surveyScope())
   }, [grandTotal, rowCodeGuids, colCodeGuids, filteredSourceGuids, surveyScope])
 
   // Sankey view: row codes on the left, column codes on the right; a
@@ -255,7 +238,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
     }
     rows.push([t('analysis.total'), ...showColTotals.map(String), String(showGrandTotal), csvPctOfTotal(showGrandTotal, showGrandTotal)])
     window.api.exportCsv(toCsv(rows), 'code-cooccurrences.csv')
-  }, [rowCodeGuids, colCodeGuids, showMatrix, codeMap, showRowTotals, showColTotals, showGrandTotal])
+  }, [colCodeGuids, rowCodeGuids, t, showColTotals, showGrandTotal, codeMap, showMatrix, showRowTotals])
 
   const handleRename = useCallback((newName: string) => {
     setAnalysisName(newName)
@@ -355,6 +338,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
         <div
           className="analysis-section"
           onDragOver={(e) => { if (isCodeDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+          {...dropZone(t('analysis.results'))}
           onDrop={handleGridDrop}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -420,7 +404,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', fontSize: 11 }}>
+              <table {...tableKeys} style={{ borderCollapse: 'collapse', fontSize: 11 }}>
                 <thead>
                   <tr>
                     <th style={{ padding: 4, borderBottom: '1px solid var(--border-color)', textAlign: 'start', minWidth: 100 }} />
@@ -429,7 +413,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                         <div style={{ position: 'absolute', bottom: 6, left: '50%', transformOrigin: 'bottom left', transform: 'rotate(-20deg)', whiteSpace: 'nowrap', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 130, display: 'flex', alignItems: 'center', gap: 3 }}>
                           <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: codeMap.get(g)?.color || '#888', flexShrink: 0 }} />
                           {truncate(codeMap.get(g)?.name || '', 22)}
-                          <span onClick={() => setColCodeGuids((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0 }}>x</span>
+                          <span {...keyActivate({ label: t('common.remove') })} onClick={() => setColCodeGuids((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0 }}>x</span>
                         </div>
                       </th>
                     ))}
@@ -454,7 +438,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                       <td style={{ padding: '4px 6px', paddingInlineStart: 6 + depth * 14, borderBottom: '1px solid var(--border-color)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140 }}>
                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: codeMap.get(rowGuid)?.color || '#888', marginInlineEnd: 4, verticalAlign: 'middle' }} />
                         {truncate(codeMap.get(rowGuid)?.name || '', 14)}
-                        <span onClick={() => setRowCodeGuids((p) => p.filter((x) => x !== rowGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
+                        <span {...keyActivate({ label: t('common.remove') })} onClick={() => setRowCodeGuids((p) => p.filter((x) => x !== rowGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
                       </td>
                       {colCodeGuids.map((colGuid, j) => {
                         const val = showMatrix[i][j]
@@ -467,7 +451,7 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                         const boxSize = val > 0 ? 6 + ratio * 18 : 3
                         const boxColor = val > 0 ? visualBoxColour(ratio) : 'var(--bg-tertiary)'
                         return (
-                          <td
+                          <td {...gridCell()}
                             key={colGuid}
                             onClick={() => handleDoubleClick(i, j)}
                             style={{
@@ -475,8 +459,8 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                               borderBottom: '1px solid var(--border-color)',
                               cursor: !isSame && val > 0 ? 'pointer' : 'default',
                               background: isSame ? 'var(--bg-secondary)' : undefined,
-                              color: isSame ? 'var(--text-muted)' : val === 0 ? 'var(--text-muted)' : undefined,
-                              opacity: isSame ? 1 : val === 0 ? 0.4 : 1
+                              color: isSame ? 'var(--text-muted)' : undefined,
+                              ...(!isSame && val === 0 ? ZERO_CELL : null)
                             }}
                           >
                             {/* Fixed-height inner box pins the cell to
@@ -489,15 +473,14 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                           </td>
                         )
                       })}
-                      <td onClick={() => handleRowTotalClick(i)} style={{
+                      <td {...gridCell()} onClick={() => handleRowTotalClick(i)} style={{
                         width: 50, minWidth: 50, maxWidth: 50, height: 32,
                         borderBottom: '1px solid var(--border-color)',
                         borderInlineStart: '2px solid var(--border-color)',
                         textAlign: 'center',
                         fontWeight: 700,
                         cursor: showRowTotals[i] > 0 ? 'pointer' : 'default',
-                        color: showRowTotals[i] === 0 ? 'var(--text-muted)' : undefined,
-                        opacity: showRowTotals[i] === 0 ? 0.4 : 1
+                        ...(showRowTotals[i] === 0 ? ZERO_CELL : null)
                       }}>
                         {formatNumber(showRowTotals[i])}
                       </td>
@@ -517,27 +500,25 @@ export function CodeCoOccurrences({ data: propData, savedConfig, inTab }: Props)
                   <tr>
                     <td style={{ padding: '4px 6px', borderTop: '2px solid var(--border-color)', fontWeight: 700 }}>{t('analysis.total')}</td>
                     {showColTotals.map((ct, j) => (
-                      <td key={colCodeGuids[j]} onClick={() => handleColTotalClick(j)} style={{
+                      <td {...gridCell()} key={colCodeGuids[j]} onClick={() => handleColTotalClick(j)} style={{
                         width: 50, minWidth: 50, maxWidth: 50, height: 32,
                         borderTop: '2px solid var(--border-color)',
                         textAlign: 'center',
                         fontWeight: 700,
                         cursor: ct > 0 ? 'pointer' : 'default',
-                        color: ct === 0 ? 'var(--text-muted)' : undefined,
-                        opacity: ct === 0 ? 0.4 : 1
+                        ...(ct === 0 ? ZERO_CELL : null)
                       }}>
                         {formatNumber(ct)}
                       </td>
                     ))}
-                    <td onClick={handleGrandTotalClick} style={{
+                    <td {...gridCell()} onClick={handleGrandTotalClick} style={{
                       width: 50, minWidth: 50, maxWidth: 50, height: 32,
                       borderTop: '2px solid var(--border-color)',
                       borderInlineStart: '2px solid var(--border-color)',
                       textAlign: 'center',
                       fontWeight: 700,
                       cursor: showGrandTotal > 0 ? 'pointer' : 'default',
-                      color: showGrandTotal === 0 ? 'var(--text-muted)' : undefined,
-                      opacity: showGrandTotal === 0 ? 0.4 : 1
+                      ...(showGrandTotal === 0 ? ZERO_CELL : null)
                     }}>
                       {formatNumber(showGrandTotal)}
                     </td>

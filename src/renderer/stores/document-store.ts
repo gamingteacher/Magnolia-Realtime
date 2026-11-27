@@ -1,9 +1,10 @@
 import { create } from 'zustand'
-import type { TextSource, PlainTextSelection, PdfRegionSelection, TimeRange, Coding, SourceType, DocumentFolder, NoteFormatData } from '../models/types'
+import type { TextSource, PlainTextSelection, PdfRegionSelection, TimeRange, Coding, SourceType, DocumentFolder, NoteFormatData, SourceFormatData } from '../models/types'
 import { generateGuid } from '../utils/guid'
 import { useProjectStore } from './project-store'
 import { useMemoStore } from './memo-store'
 import { useQuoteStore } from './quote-store'
+import { useTagStore } from './tag-store'
 import { deriveLineAnchorsFromTimeRange, deriveVideoTimeRange, lineStartOffsets, lineForChar } from '../components/DocumentViewer/video-time-utils'
 
 /** Code-point span of transcript lines startLine..endLine (inclusive),
@@ -22,6 +23,8 @@ import { computeTextEdit, adjustRange } from '../utils/text-edit-offsets'
 import { promotedArchiveHandle, mediaPathField } from '../utils/binary-handles'
 import { makeHmrSafe } from './hmr-preserve'
 import { noteName, noteData } from '../utils/notes'
+import { noteBulkReset } from './empty-save-guard'
+import { buildPdfTextMap, forgetDrawnText, setDrawnText } from '../utils/pdf-text-map'
 
 // Re-export so callers that already imported from this store don't break.
 export type { DocumentFolder }
@@ -65,7 +68,7 @@ interface DocumentState {
   sourceFolder: Record<string, string> // sourceGuid -> folderGuid
 
   setSources: (sources: TextSource[], contents: Record<string, string>) => void
-  addSource: (name: string, content: string, sourceType?: SourceType, formatData?: any) => string // returns guid
+  addSource: (name: string, content: string, sourceType?: SourceType, formatData?: SourceFormatData) => string // returns guid
   /** Remember the Zotero item a document came from. */
   setZoteroLink: (guid: string, link: string) => void
   /** Re-attach binary content to an existing source whose bytes were
@@ -73,7 +76,7 @@ interface DocumentState {
    *  magnolia-bin:// handle / pdf data) and text content while preserving
    *  the source's guid, codes, and selections. Marks the project dirty so
    *  the next save embeds the recovered bytes. */
-  reattachSourceBinary: (guid: string, formatData: any, content: string) => void
+  reattachSourceBinary: (guid: string, formatData: SourceFormatData | undefined, content: string) => void
   removeSource: (guid: string) => void
   /** @deprecated use selectDocuments / viewDocument instead */
   selectDocument: (guid: string | null) => void
@@ -111,12 +114,16 @@ interface DocumentState {
     pdfRegion?: PdfRegionSelection,
     /** When set, the selection is scoped to a single survey cell.
      *  startPosition / endPosition become cell-relative offsets. */
-    surveyCell?: { respondentId: string; questionId: string }
+    surveyCell?: { respondentId: string; questionId: string },
+    /** Who made it (a user's guid); else the project's current user. */
+    creatingUser?: string
   ) => string // returns selection guid
   addCodingToSelection: (
     sourceGuid: string,
     selectionGuid: string,
-    codeGuid: string
+    codeGuid: string,
+    /** Who made it (a user's guid); else the project's current user. */
+    creatingUser?: string
   ) => void
   removeCoding: (
     sourceGuid: string,
@@ -191,7 +198,7 @@ interface DocumentState {
    *  sits at their old offsets. Time-range (video) codings are left to
    *  updateLineTimes; only character-anchored selections move here. */
   applyTranscriptEdit: (guid: string, content: string) => void
-  updateSourceFormatData: (guid: string, formatData: any) => void
+  updateSourceFormatData: (guid: string, formatData: SourceFormatData) => void
   /** After a save embeds freshly-imported binaries into the .qdpx, swap each
    *  source's transient `overlay://` media handle for the durable
    *  `archive://<guid>.<ext>` handle. Idempotent; does not mark the project
@@ -293,7 +300,20 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // let an empty re-import wipe an existing transcript — keep the current
       // content when the re-imported file brings none. (PDFs etc. bring their
       // extracted text and legitimately replace it.)
-      const nextContent = content && content.length > 0 ? content : (state.sourceContents[guid] ?? '')
+      let nextContent = content && content.length > 0 ? content : (state.sourceContents[guid] ?? '')
+      // A PDF keeps its text (where its passages are, REFI-QDA §10.3); the
+      // re-imported file's reading of it is only what's drawn.
+      const existing = state.sourceContents[guid] ?? ''
+      const isPdf = state.sources.find((s) => s.guid === guid)?.sourceType === 'pdf'
+      if (isPdf && existing.length > 0 && formatData) {
+        const map = buildPdfTextMap(existing, content ?? '')
+        const drawnOffsets: number[] = formatData.pdfPageOffsets ?? []
+        setDrawnText(guid, map, drawnOffsets)
+        formatData = { ...formatData, pdfPageOffsets: drawnOffsets.map((o) => map.toDoc(o, 'start')) }
+        nextContent = existing
+      } else {
+        forgetDrawnText(guid)
+      }
       return {
         sources: state.sources.map((s) =>
           s.guid === guid
@@ -336,6 +356,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const qs = useQuoteStore.getState()
     const linkedQuotes = qs.quotes.filter((q) => q.sourceGuid === guid)
     for (const q of linkedQuotes) qs.removeQuote(q.guid)
+    // …and take it off its tags.
+    useTagStore.getState().forgetSource(guid)
 
     useProjectStore.getState().markDirty()
   },
@@ -440,10 +462,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   getDocumentContent: (guid) => get().sourceContents[guid],
 
-  addSelection: (sourceGuid, startPosition, endPosition, name, pdfRegion?, surveyCell?) => {
+  addSelection: (sourceGuid, startPosition, endPosition, name, pdfRegion?, surveyCell?, creatingUser?) => {
     const selGuid = generateGuid()
     const now = new Date().toISOString()
-    const userGuid = useProjectStore.getState().creatingUserGUID
+    const userGuid = creatingUser ?? useProjectStore.getState().creatingUserGUID
     const selection: PlainTextSelection = {
       guid: selGuid,
       name,
@@ -481,10 +503,14 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     return selGuid
   },
 
-  addCodingToSelection: (sourceGuid, selectionGuid, codeGuid) => {
+  addCodingToSelection: (sourceGuid, selectionGuid, codeGuid, creatingUser?) => {
+    // A passage has a code once: applying it again does nothing (it would
+    // count the passage twice everywhere).
+    const existing = get().sources.find((s) => s.guid === sourceGuid)?.selections.find((sel) => sel.guid === selectionGuid)
+    if (existing?.codings.some((c) => c.codeGuid === codeGuid)) return
     const codingGuid = generateGuid()
     const now = new Date().toISOString()
-    const userGuid = useProjectStore.getState().creatingUserGUID
+    const userGuid = creatingUser ?? useProjectStore.getState().creatingUserGUID
     const coding: Coding = {
       guid: codingGuid,
       codeGuid,
@@ -588,7 +614,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
                 ...s,
                 selections: s.selections.map((sel) => {
                   if (sel.guid !== selectionGuid) return sel
-                  const next: any = { ...sel, timeRange: range }
+                  const next: PlainTextSelection = { ...sel, timeRange: range }
                   if (!preserveAnchor) next.manuallyAnchored = false
                   if (span) {
                     const curStart = sel.startPosition ?? 0
@@ -792,21 +818,21 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     set((state) => ({
       sources: state.sources.map((s) => {
         if (s.guid !== sourceGuid) return s
-        const fd = (s.formatData as any) // SurveyFormatData when sourceType === 'survey'
+        const fd = s.formatData // SurveyFormatData when sourceType === 'survey'
         const survey = fd?.survey
         if (!survey) return s
-        const newQuestions = survey.questions.map((q: any) =>
+        const newQuestions = survey.questions.map((q) =>
           q.id === questionId ? { ...q, type: newType } : q
         )
         // Keep the column-level type in sync so anything that
         // consumes per-column types (the import preview re-open,
         // serialization, etc.) sees a consistent picture.
         const touchedColumnIds = new Set<string>()
-        const target = newQuestions.find((q: any) => q.id === questionId)
+        const target = newQuestions.find((q) => q.id === questionId)
         if (target) {
           for (const c of target.columns) touchedColumnIds.add(c.columnId)
         }
-        const newColumns = survey.columns.map((col: any) =>
+        const newColumns = survey.columns.map((col) =>
           touchedColumnIds.has(col.id) ? { ...col, type: newType } : col
         )
         return {
@@ -962,8 +988,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         const archiveHandle = promotedArchiveHandle(s)
         if (!archiveHandle) return s
         changed = true
-        const field = mediaPathField((s as any).sourceType)!
-        return { ...s, formatData: { ...(s as any).formatData, [field]: archiveHandle } }
+        const field = mediaPathField(s.sourceType)!
+        return { ...s, formatData: { ...s.formatData, [field]: archiveHandle } }
       })
       return changed ? { sources } : {}
     })
@@ -971,8 +997,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     // upgraded the in-memory handle that points at it.
   },
 
-  clearAll: () =>
+  clearAll: () => {
+    noteBulkReset()
     set({ sources: [], selectedDocumentGuids: new Set<string>(), selectedSurveyEntities: new Set<string>(), viewedDocumentGuid: null, openTabs: [], sourceContents: {}, folders: [], sourceFolder: {} })
+  }
 }))
 
 makeHmrSafe('documentStore', useDocumentStore)

@@ -3,6 +3,8 @@ import { Icon, faPlay, faPause } from '../Icon'
 import type { DetectedSpeaker } from '../../utils/transcript-speakers'
 import { useCodeColourPresets } from '../../utils/code-colours'
 import { useTranslation } from 'react-i18next'
+import { CODE_DRAG_TYPE, CODES_DRAG_TYPE } from '../../utils/code-drag'
+import type { SourceFormatData } from '../../models/types'
 
 /** Seconds of audio the play button previews. */
 const CLIP_SECONDS = 5
@@ -43,7 +45,7 @@ interface Props {
   open: boolean
   speakers: DetectedSpeaker[]
   /** The audio/video source the transcript was imported into. */
-  source: { guid: string; sourceType?: string; formatData?: any; name?: string } | undefined
+  source: { guid: string; sourceType?: string; formatData?: SourceFormatData; name?: string } | undefined
   onApply: (assignments: SpeakerAssignment[]) => void
   onClose: () => void
 }
@@ -102,23 +104,10 @@ export function SpeakerCodingDialog({ open, speakers, source, onApply, onClose }
 
   useEffect(() => {
     if (!open || !mediaHandle) return
-    let revoke: string | null = null
-    let cancelled = false
-    const read = source?.sourceType === 'video' ? window.api.readVideoFile : window.api.readAudioFile
-    read(mediaHandle)
-      .then((buffer: ArrayBuffer) => {
-        if (cancelled) return
-        const url = URL.createObjectURL(new Blob([buffer], { type: mimeType }))
-        revoke = url
-        setMediaUrl(url)
-      })
-      .catch((err: unknown) => console.error('Speaker preview: failed to load media:', err))
-    return () => {
-      cancelled = true
-      if (revoke) URL.revokeObjectURL(revoke)
-      setMediaUrl('')
-    }
-  }, [open, mediaHandle, mimeType, source?.sourceType])
+    // Streamed, so a long recording isn't loaded whole for a few clips.
+    setMediaUrl(window.api.mediaUrl(mediaHandle, mimeType))
+    return () => setMediaUrl('')
+  }, [open, mediaHandle, mimeType])
 
   const playPreview = (sp: DetectedSpeaker) => {
     const a = audioRef.current
@@ -149,8 +138,9 @@ export function SpeakerCodingDialog({ open, speakers, source, onApply, onClose }
     e.preventDefault()
     setDragOver(null)
     const raw =
-      e.dataTransfer.getData('application/x-magnolia-code') ||
-      e.dataTransfer.getData('application/x-magnolia-codes')
+      // The dragged code itself, ahead of a multi-selection's first.
+      e.dataTransfer.getData(CODE_DRAG_TYPE) ||
+      e.dataTransfer.getData(CODES_DRAG_TYPE)
     if (!raw) return
     try {
       const parsed = JSON.parse(raw)

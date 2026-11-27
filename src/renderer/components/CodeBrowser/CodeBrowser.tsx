@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { useCodeStore } from '../../stores/code-store'
 import { useDocumentStore } from '../../stores/document-store'
@@ -11,6 +12,9 @@ import { isMac, modKey } from '../../utils/platform'
 import { useProjectStore, useCheckoutLockedBy, checkoutLockedTitle } from '../../stores/project-store'
 import { usePreferencesStore } from '../../stores/preferences-store'
 import { codeColourPresetsFor, useCodeColourPresets } from '../../utils/code-colours'
+import { CODES_DRAG_TYPE, codeGuidsFromJson } from '../../utils/code-drag'
+import { useTreeKeyboard } from '../../utils/use-tree-keyboard'
+import { keyActivate } from '../../utils/key-activate'
 
 interface Props {
   onNewCode: () => void
@@ -274,10 +278,10 @@ function CodeTreeItem({
           if (lockedBy) { promptCheckoutLocked(); return }
 
           // Read multi-selection data, fall back to single guid
-          const multiData = e.dataTransfer.getData('application/x-magnolia-codes')
+          const multiData = e.dataTransfer.getData(CODES_DRAG_TYPE)
           const singleGuid = e.dataTransfer.getData('application/x-magnolia-code-reorder')
           const draggedGuids: string[] = multiData
-            ? (JSON.parse(multiData) as { guid: string }[]).map((c) => c.guid)
+            ? codeGuidsFromJson(multiData)
             : singleGuid ? [singleGuid] : []
           if (draggedGuids.length === 0 || draggedGuids.includes(code.guid)) return
 
@@ -308,6 +312,10 @@ function CodeTreeItem({
           }
         }}
         ref={rowRef}
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-selected={isSelected}
+        aria-expanded={code.children.length > 0 ? effectiveExpanded : undefined}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -367,6 +375,7 @@ function CodeTreeItem({
             the chevron position — preserves the visual hierarchy at
             every depth. */}
         <span
+          data-tree-toggle
           onClick={code.children.length > 0 ? (e) => {
             e.stopPropagation()
             setExpanded(!expanded)
@@ -501,7 +510,9 @@ function CodeTreeItem({
           />
         ))}
 
-      {contextMenu && (
+      {/* On the page itself, not inside the codes tree, which may hold
+          only its rows (ARIA). It's fixed-positioned either way. */}
+      {contextMenu && createPortal(
         <div
           ref={menuPos.ref}
           className="context-menu"
@@ -597,7 +608,8 @@ function CodeTreeItem({
           >
             {t('common.delete')}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {showColorPicker && (
@@ -609,7 +621,7 @@ function CodeTreeItem({
             <h2>{t('codes.chooseColorHeading')}</h2>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               {colourPresets.map((c) => (
-                <div
+                <div {...keyActivate({ label: `${t('codes.changeColor')} ${c}` })}
                   key={c}
                   onClick={() => {
                     onRecolor(code.guid, c)
@@ -685,7 +697,7 @@ export function CodeEditDialog({
         {/* Name + color pip */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <div style={{ position: 'relative', flexShrink: 0 }}>
-            <span
+            <span {...keyActivate({ label: t('codes.changeColor'), expanded: showColorPicker })}
               className="color-pip"
               onClick={() => setShowColorPicker((v) => !v)}
               style={{
@@ -722,7 +734,7 @@ export function CodeEditDialog({
                 onClick={(e) => e.stopPropagation()}
               >
                 {defaultColors.map((c) => (
-                  <div
+                  <div {...keyActivate({ label: `${t('codes.changeColor')} ${c}` })}
                     key={c}
                     onClick={() => { setColor(c); setShowColorPicker(false) }}
                     style={{
@@ -767,6 +779,7 @@ export function CodeEditDialog({
             {isEdit ? t('codes.description') : t('codes.descriptionOptional')}
           </label>
           <MarkdownEditor
+            label={isEdit ? t('codes.description') : t('codes.descriptionOptional')}
             value={description}
             onChange={setDescription}
           />
@@ -827,6 +840,7 @@ export function CodeBrowser({ onNewCode, onClose, onPopOut, isPoppedOut }: Props
   const findCode = useCodeStore((s) => s.findCode)
   const sources = useDocumentStore((s) => s.sources)
   const [selectedCodeGuids, setSelectedCodeGuids] = useState<Set<string>>(new Set())
+  const codeTree = useTreeKeyboard(t('panes.codes'))
   const [editingMemoGuid, setEditingMemoGuid] = useState<string | null>(null)
   const [editingCodeGuid, setEditingCodeGuid] = useState<string | null>(null)
   const [mergeConfirm, setMergeConfirm] = useState<{ sourceGuid: string; targetGuid: string } | null>(null)
@@ -913,7 +927,7 @@ export function CodeBrowser({ onNewCode, onClose, onPopOut, isPoppedOut }: Props
       const guid = addCode(t('codes.defaultName'), color, parentGuid)
       setEditingCodeGuid(guid)
     },
-    [addCode, findCode]
+    [addCode, findCode, t]
   )
 
   const handleQueryAllDocs = useCallback((codeGuid: string) => {
@@ -949,10 +963,10 @@ export function CodeBrowser({ onNewCode, onClose, onPopOut, isPoppedOut }: Props
         // Drop on empty space = move to top level
         if (e.dataTransfer.types.includes('application/x-magnolia-code-reorder')) {
           if (lockedBy) { useProjectStore.getState().promptCheckoutConflict(); return }
-          const multiData = e.dataTransfer.getData('application/x-magnolia-codes')
+          const multiData = e.dataTransfer.getData(CODES_DRAG_TYPE)
           const singleGuid = e.dataTransfer.getData('application/x-magnolia-code-reorder')
           const guids: string[] = multiData
-            ? (JSON.parse(multiData) as { guid: string }[]).map((c) => c.guid)
+            ? codeGuidsFromJson(multiData)
             : singleGuid ? [singleGuid] : []
           for (const g of guids) moveCode(g, null)
         }
@@ -1008,7 +1022,7 @@ export function CodeBrowser({ onNewCode, onClose, onPopOut, isPoppedOut }: Props
         {onPopOut && <button className="panel-header-popout" onClick={onPopOut} title={isPoppedOut ? t('panel.popIn') : t('panel.popOut')} aria-label={isPoppedOut ? t('panel.popInLabel') : t('panel.popOutLabel')}><Icon icon={isPoppedOut ? faDownLeftAndUpRightToCenter : faUpRightFromSquare} /></button>}
         {onClose && <button className="panel-header-close" onClick={onClose} title={t('panel.close')} aria-label={t('panel.close')}><Icon icon={faXmark} /></button>}
       </div>
-      <div className="panel-content">
+      <div className="panel-content" {...codeTree}>
         {codes.length === 0 && (
           <div
             className="empty-state"

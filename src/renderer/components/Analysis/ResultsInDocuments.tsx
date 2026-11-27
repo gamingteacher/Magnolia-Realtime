@@ -1,7 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
 import type { AnalysisInitData, Query, QueryResult, SurveyEntityRef, SurveyCellScopeArgs } from '../../models/types'
-import { Icon, faFileSearchCorner, faChevronDown, faChevronRight, faXmark } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
+import { Icon, faFileSearchCorner, faXmark } from '../Icon'
 import { runQueryLive } from '../../stores/query-store'
 import { truncate, toCsv, pctOfTotal, csvPctOfTotal, binarizeGrid, resultsInColumn, resultRowTotal } from './analysis-helpers'
 import { generateGuid } from '../../utils/guid'
@@ -26,6 +25,10 @@ import { useToolDirtyState } from '../../hooks/use-tool-dirty-state'
 import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../i18n'
+import { cellOfColumns } from '../../utils/narrow-query'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
+import { keyActivate, dropZone } from '../../utils/key-activate'
+import { ZERO_CELL } from './zero-cell'
 
 /** Each "Group by" entry is one of:
  *   - a single tag → one row in the grid;
@@ -111,6 +114,7 @@ export function runResultsQueries(
 
 export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.resultsInDocuments.label'))
   const live = useLiveAnalysisData()
   const [questionScope, setQuestionScope] = useState<QuestionScopeRef[]>(savedConfig?.questionScope ?? [])
   const data = useMemo(() => ({ ...propData, ...live }), [propData, live])
@@ -144,7 +148,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
     () => ({ queryGuids, groupBy, questionScope }),
     [queryGuids, groupBy, questionScope]
   )
-  const initialBaseline = useMemo(() => {
+  const [initialBaseline] = useState(() => {
     let initialGroupBy: GroupByEntry[] = []
     if (savedConfig?.groupBy) initialGroupBy = savedConfig.groupBy
     else if (savedConfig?.groupByTags) {
@@ -155,7 +159,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
       groupBy: initialGroupBy,
       questionScope: savedConfig?.questionScope ?? []
     }
-  }, [])
+  })
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -327,39 +331,48 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
     window.api.sendAnalysisAction('run-query-in-docs', sq.query, col.sourceGuids, surveyScope(col))
   }, [grid, queryGuids, queryMap, columns, surveyScope])
 
+  // A total's drill-down shows what it adds up: its columns' cells (not
+  // every document with results, which can hold cells no column covers).
+  const membership = useMemo(() => ({
+    sourceMembersByTag: data.tagMembers,
+    respondentMembersByTag: data.respondentTagMembers ?? {},
+    questionMembersByTag: data.questionTagMembers ?? {}
+  }), [data.tagMembers, data.respondentTagMembers, data.questionTagMembers])
+  const allColumnsCell = useMemo(
+    () => cellOfColumns(columns, surveyScope()?.questionScope, membership),
+    [columns, surveyScope, membership]
+  )
+
+  // Several queries' totals drill down to one query that finds what any
+  // of them does: possible when they share their document filter (and
+  // `within`). Otherwise there's no one query to show, and those totals
+  // aren't clickable.
+  const combinedQuery = useMemo((): Query | null => {
+    const queries = queryGuids.map((g) => queryMap.get(g)?.query).filter((q): q is Query => !!q)
+    if (queries.length === 0) return null
+    if (queries.length === 1) return queries[0]
+    const shared = (q: Query) => JSON.stringify({ documentFilter: q.documentFilter, within: q.within ?? null })
+    if (queries.some((q) => shared(q) !== shared(queries[0]))) return null
+    return { ...queries[0], codeCondition: { type: 'or', conditions: queries.map((q) => q.codeCondition) } }
+  }, [queryGuids, queryMap])
+
   const handleRowTotalClick = useCallback((rowIdx: number) => {
     if (rowTotals[rowIdx] === 0) return
-    const qGuid = queryGuids[rowIdx]
-    const sq = queryMap.get(qGuid)
+    const sq = queryMap.get(queryGuids[rowIdx])
     if (!sq?.query) return
-    // Run query across all result documents
-    window.api.sendAnalysisAction('run-query-in-docs', sq.query, resultSourceGuids, surveyScope())
-  }, [rowTotals, queryGuids, queryMap, resultSourceGuids, surveyScope])
+    window.api.sendAnalysisAction('run-query-in-docs', sq.query, allColumnsCell.sourceGuids, allColumnsCell.scope)
+  }, [rowTotals, queryGuids, queryMap, allColumnsCell])
 
   const handleColTotalClick = useCallback((colIdx: number) => {
-    if (colTotals[colIdx] === 0) return
+    if (colTotals[colIdx] === 0 || !combinedQuery) return
     const col = columns[colIdx]
-    // Run all queries scoped to this column's documents, combined as OR
-    const allQueries = queryGuids.map((g) => queryMap.get(g)?.query).filter(Boolean) as any[]
-    if (allQueries.length === 1) {
-      window.api.sendAnalysisAction('run-query-in-docs', allQueries[0], col.sourceGuids, surveyScope(col))
-    } else if (allQueries.length > 1) {
-      // Combine code conditions with OR
-      const combined = { type: 'or', conditions: allQueries.map((q: any) => q.codeCondition) }
-      window.api.sendAnalysisAction('run-query-in-docs', { documentFilter: {}, codeCondition: combined }, col.sourceGuids, surveyScope(col))
-    }
-  }, [colTotals, columns, queryGuids, queryMap, surveyScope])
+    window.api.sendAnalysisAction('run-query-in-docs', combinedQuery, col.sourceGuids, surveyScope(col))
+  }, [colTotals, columns, combinedQuery, surveyScope])
 
   const handleGrandTotalClick = useCallback(() => {
-    if (grandTotal === 0) return
-    const allQueries = queryGuids.map((g) => queryMap.get(g)?.query).filter(Boolean) as any[]
-    if (allQueries.length === 1) {
-      window.api.sendAnalysisAction('run-query-in-docs', allQueries[0], resultSourceGuids, surveyScope())
-    } else if (allQueries.length > 1) {
-      const combined = { type: 'or', conditions: allQueries.map((q: any) => q.codeCondition) }
-      window.api.sendAnalysisAction('run-query-in-docs', { documentFilter: {}, codeCondition: combined }, resultSourceGuids, surveyScope())
-    }
-  }, [grandTotal, queryGuids, queryMap, resultSourceGuids, surveyScope])
+    if (grandTotal === 0 || !combinedQuery) return
+    window.api.sendAnalysisAction('run-query-in-docs', combinedQuery, allColumnsCell.sourceGuids, allColumnsCell.scope)
+  }, [grandTotal, combinedQuery, allColumnsCell])
 
   // Sankey view: queries flow into document columns. Queries have no
   // colour of their own, so they walk the code colour presets. Subtotal
@@ -367,7 +380,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
   const colourPresets = useCodeColourPresets()
   const sankeyLeft = useMemo(
     () => queryGuids.map((g, i) => ({ id: g, label: queryMap.get(g)?.name || t('analysis.query'), color: colourPresets[i % colourPresets.length] })),
-    [queryGuids, queryMap, colourPresets]
+    [queryGuids, queryMap, t, colourPresets]
   )
   const sankeyRight = useMemo(() => columns.map((c) => ({ id: c.id, label: c.label })), [columns])
   const sankeyExclude = useMemo(
@@ -400,7 +413,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
     totalRow.push(t('resultsInDocs.totalWithDocs', { docs: resultDocLabel }), ...showRowTotals.map(String), String(showGrandTotal), csvPctOfTotal(showGrandTotal, showGrandTotal))
     rows.push(totalRow)
     window.api.exportCsv(toCsv(rows), 'results-in-documents.csv')
-  }, [columns, rowLayout, queryGuids, showGrid, queryMap, showRowTotals, showColTotals, showGrandTotal, hasGroupedHeader, resultDocLabel])
+  }, [queryGuids, hasGroupedHeader, t, resultDocLabel, showRowTotals, showGrandTotal, queryMap, columns, rowLayout, showColTotals, showGrid])
 
   const handleTagDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -415,7 +428,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
     dismissAutoGroup(entry)
     const key = groupByKey(entry)
     setGroupBy((p) => p.filter((e) => groupByKey(e) !== key))
-  }, [])
+  }, [dismissAutoGroup])
 
   const handleRename = useCallback((newName: string) => {
     setAnalysisName(newName)
@@ -524,6 +537,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
             }
           }}
           onDragLeave={() => setTagDropOver(false)}
+          {...dropZone(t('analysis.groupedBy'))}
           onDrop={handleTagDrop}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: groupBy.length > 0 ? 8 : 0, position: 'relative', zIndex: 1 }}>
@@ -586,6 +600,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
           style={{ position: 'relative' }}
           onDragOver={(e) => { if (isQueryDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropOver(true) } }}
           onDragLeave={() => setDropOver(false)}
+          {...dropZone(t('analysis.results'))}
           onDrop={handleDrop}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, position: 'relative', zIndex: 1 }}>
@@ -638,7 +653,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', fontSize: 11 }}>
+              <table {...tableKeys} style={{ borderCollapse: 'collapse', fontSize: 11 }}>
                 <thead>
                   <tr>
                     {/* Empty cells above the left-side label column(s).
@@ -666,6 +681,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                         {/* Remove button anchored top-right so it doesn't
                             collide with the rotated label at the bottom. */}
                         <span
+                          {...keyActivate({ label: t('common.remove') })}
                           onClick={() => setQueryGuids((p) => p.filter((g) => g !== qGuid))}
                           title={t('resultsInDocs.removeQuery')}
                           style={{
@@ -798,7 +814,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                           const boxSize = val > 0 ? 6 + ratio * 18 : 3
                           const boxColor = val > 0 ? visualBoxColour(ratio) : 'var(--bg-tertiary)'
                           return (
-                            <td key={qGuid} onClick={() => handleCellClick(i, j)} style={{
+                            <td {...gridCell()} key={qGuid} onClick={() => handleCellClick(i, j)} style={{
                               width: 50, minWidth: 50, maxWidth: 50, padding: 0,
                               borderBottom: '1px solid var(--border-color)',
                               // Subtotal rows: bold, faint band background,
@@ -808,8 +824,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                               background: col.isSubtotal ? 'color-mix(in srgb, var(--text-secondary) 6%, transparent)' : undefined,
                               fontWeight: col.isSubtotal ? 700 : undefined,
                               cursor: val > 0 ? 'pointer' : 'default',
-                              color: val === 0 ? 'var(--text-muted)' : undefined,
-                              opacity: val === 0 ? 0.4 : 1
+                              ...(val === 0 ? ZERO_CELL : null)
                             }}>
                               {/* Fixed-height inner box pins the cell to
                                   32 px in both modes — see CodesInDocs. */}
@@ -822,7 +837,7 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                           )
                         })}
                         {/* Per-row total (across queries) */}
-                        <td onClick={() => handleColTotalClick(j)} style={{
+                        <td {...gridCell()} onClick={() => handleColTotalClick(j)} style={{
                           width: 50, minWidth: 50, maxWidth: 50, height: 32,
                           borderBottom: '1px solid var(--border-color)',
                           borderInlineStart: '2px solid var(--border-color)',
@@ -830,9 +845,8 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                           background: col.isSubtotal ? 'color-mix(in srgb, var(--text-secondary) 6%, transparent)' : undefined,
                           textAlign: 'center',
                           fontWeight: 700,
-                          cursor: showColTotals[j] > 0 ? 'pointer' : 'default',
-                          color: showColTotals[j] === 0 ? 'var(--text-muted)' : undefined,
-                          opacity: showColTotals[j] === 0 ? 0.4 : 1
+                          cursor: showColTotals[j] > 0 && combinedQuery ? 'pointer' : 'default',
+                          ...(showColTotals[j] === 0 ? ZERO_CELL : null)
                         }}>
                           {formatNumber(showColTotals[j])}
                         </td>
@@ -862,27 +876,25 @@ export function ResultsInDocuments({ data: propData, savedConfig, inTab }: Props
                       </span>
                     </td>
                     {showRowTotals.map((rt, i) => (
-                      <td key={queryGuids[i]} onClick={() => handleRowTotalClick(i)} style={{
+                      <td {...gridCell()} key={queryGuids[i]} onClick={() => handleRowTotalClick(i)} style={{
                         width: 50, minWidth: 50, maxWidth: 50, height: 32,
                         borderTop: '2px solid var(--border-color)',
                         textAlign: 'center',
                         fontWeight: 700,
                         cursor: rt > 0 ? 'pointer' : 'default',
-                        color: rt === 0 ? 'var(--text-muted)' : undefined,
-                        opacity: rt === 0 ? 0.4 : 1
+                        ...(rt === 0 ? ZERO_CELL : null)
                       }}>
-                        {rt}
+                        {formatNumber(rt)}
                       </td>
                     ))}
-                    <td onClick={handleGrandTotalClick} style={{
+                    <td {...gridCell()} onClick={handleGrandTotalClick} style={{
                       width: 50, minWidth: 50, maxWidth: 50, height: 32,
                       borderTop: '2px solid var(--border-color)',
                       borderInlineStart: '2px solid var(--border-color)',
                       textAlign: 'center',
                       fontWeight: 700,
-                      cursor: showGrandTotal > 0 ? 'pointer' : 'default',
-                      color: showGrandTotal === 0 ? 'var(--text-muted)' : undefined,
-                      opacity: showGrandTotal === 0 ? 0.4 : 1
+                      cursor: showGrandTotal > 0 && combinedQuery ? 'pointer' : 'default',
+                      ...(showGrandTotal === 0 ? ZERO_CELL : null)
                     }}>
                       {formatNumber(showGrandTotal)}
                     </td>

@@ -11,6 +11,8 @@ import { SegmentedControl } from './SegmentedControl'
 import { codeSet } from './word-counts'
 import { runQueryLive, useQueryStore } from '../../stores/query-store'
 import { useTranslation } from 'react-i18next'
+import { isCodeDrag, draggedCodeGuids } from '../../utils/code-drag'
+import { keyActivate, dropZone } from '../../utils/key-activate'
 
 /** What the words are counted in: whole documents, the passages coded
  *  with the chosen codes, or the results of the chosen saved queries
@@ -29,6 +31,9 @@ export interface QueryRun {
  *  the project or a query changes. */
 export function useQueryRuns(data: AnalysisInitData, queryGuids: string[], active: boolean): Map<string, QueryRun> {
   const savedQueries = useQueryStore((s) => s.savedQueries)
+  // runQueries reads the project itself; `data` and the saved queries say
+  // when it must again (see above).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => (active ? runQueries(queryGuids) : new Map()), [data, savedQueries, queryGuids, active])
 }
 
@@ -62,20 +67,7 @@ function isQueryDrag(e: React.DragEvent): boolean {
   return e.dataTransfer.types.includes('application/x-magnolia-query')
 }
 
-function parseDraggedCodes(e: React.DragEvent): string[] {
-  const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-  const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-  try {
-    if (multiJson) return (JSON.parse(multiJson) as { guid: string }[]).map((c) => c.guid)
-    if (singleJson) return [(JSON.parse(singleJson) as { guid: string }).guid]
-  } catch { /* not a code drag */ }
-  return []
-}
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  return e.dataTransfer.types.includes('application/x-magnolia-code') ||
-    e.dataTransfer.types.includes('application/x-magnolia-codes')
-}
 
 /** Each chosen code still in the project, mapped to the codes whose
  *  passages it reads (itself plus, when included, its subcodes). Codes
@@ -155,6 +147,7 @@ function DropSection({ title, hint, accepts, onDrop, children }: {
         }
       }}
       onDragLeave={() => setDropOver(false)}
+      {...dropZone(title)}
       onDrop={(e) => {
         e.preventDefault()
         setDropOver(false)
@@ -200,7 +193,7 @@ export function CodesSection({ codes, codeSets, onChangeCodes, includeSubcodes, 
       hint={t('words.dragCodesHere')}
       accepts={isCodeDrag}
       onDrop={(e) => {
-        const dropped = parseDraggedCodes(e)
+        const dropped = draggedCodeGuids(e)
         if (dropped.length > 0) onChangeCodes((p) => [...p, ...dropped.filter((g) => !p.includes(g))])
       }}
     >
@@ -211,7 +204,7 @@ export function CodesSection({ codes, codeSets, onChangeCodes, includeSubcodes, 
             <span key={g} style={chipStyle}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: code.color || 'var(--text-muted)', flexShrink: 0 }} />
               {code.name}
-              <span onClick={() => onChangeCodes((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}><Icon icon={faXmark} /></span>
+              <span {...keyActivate({ label: t('common.remove') })} onClick={() => onChangeCodes((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}><Icon icon={faXmark} /></span>
             </span>
           )
         })}
@@ -256,7 +249,7 @@ export function QueriesSection({ runs, onChangeQueries, boxCount }: {
           <span key={g} style={chipStyle}>
             {run.name}
             <span style={{ color: 'var(--text-muted)' }}>({run.results.length})</span>
-            <span onClick={() => onChangeQueries((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}><Icon icon={faXmark} /></span>
+            <span {...keyActivate({ label: t('common.remove') })} onClick={() => onChangeQueries((p) => p.filter((x) => x !== g))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}><Icon icon={faXmark} /></span>
           </span>
         ))}
       </div>

@@ -88,7 +88,9 @@
       "github": "Magnolia på GitHub",
       "sponsor": "Sponsorér Magnolia…",
       "aboutCredits": "Fri og open source-software til kvalitativ dataanalyse.",
-      "aboutBuiltWith": "Bygget med Tauri, Rust, React, TipTap og PDF.js. Ikoner fra Lucide."
+      "aboutBuiltWith": "Bygget med Tauri, Rust, React, TipTap og PDF.js. Ikoner fra Lucide.",
+      "diagnostics": "Diagnostiske oplysninger…",
+      "aiAssistance": "AI-assistance"
     },
     "dialog": {
       "openProject": "Åbn QDPX-projekt",
@@ -111,7 +113,14 @@
       "codebookFileName": "Kodebog",
       "importCodebook": "Importér kodebog",
       "qdcCodebook": "REFI-QDA-kodebog",
-      "exportPdf": "Eksportér som PDF"
+      "exportPdf": "Eksportér som PDF",
+      "unsavedTitle": "Dine seneste ændringer kunne ikke gemmes",
+      "unsavedMessage": "De seneste ændringer i »{{name}}« kunne ikke gemmes: {{error}}\n\nHvis du åbner det andet projekt nu, går de tabt.",
+      "unsavedMessageClose": "De seneste ændringer i »{{name}}« kunne ikke gemmes: {{error}}\n\nHvis du lukker det nu, går de tabt.",
+      "unsavedLockedBy": "{{name}} har nu kontrollen over projektet",
+      "openAnyway": "Åbn alligevel",
+      "closeAnyway": "Luk alligevel",
+      "cancel": "Annuller"
     },
     "import": {
       "legacyDoc": "Ældre Microsoft Word-filer (.doc) understøttes ikke. Åbn filen i Word, og gem den som .docx.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 kunne ikke udskrive dokumentet",
       "pdfTimedOut": "Tidsgrænsen blev nået under udskrivning til PDF",
       "noWindow": "Udskrivningsvinduet kunne ikke oprettes: {{detail}}",
-      "noPdf": "Udskrivningen gav ingen PDF: {{detail}}"
+      "noPdf": "Udskrivningen gav ingen PDF: {{detail}}",
+      "noFilePrinter": "Magnolia laver PDF’er med systemets printer “Udskriv til fil” og kunne ikke finde den. Installer systemets GTK-udskrivningsunderstøttelse, og prøv igen."
     },
     "core": {
       "stage": {
@@ -181,9 +191,18 @@
         "noText_one": "Nægter at overskrive »{{file}}«: projektet har {{count}} dokument, men dets tekst er ikke indlæst. Det betyder som regel, at projektet ikke blev åbnet helt, og at gemme nu ville slette dokumentets tekst. Åbn projektet igen, og gendan det fra en sikkerhedskopi, hvis problemet fortsætter.",
         "noText_other": "Nægter at overskrive »{{file}}«: projektet har {{count}} dokumenter, men ingen af deres tekst er indlæst. Det betyder som regel, at projektet ikke blev åbnet helt, og at gemme nu ville slette dokumenternes tekst. Åbn projektet igen, og gendan det fra en sikkerhedskopi, hvis problemet fortsætter.",
         "missingFiles_one": "Nægter at gemme »{{file}}«: indholdet af {{count}} importeret dokument blev ikke fundet ({{names}}). Det var ikke i hukommelsen, den midlertidige cache eller den eksisterende projektfil, så at gemme nu ville gemme det tomt. Importér dokumentet igen, og prøv igen.",
-        "missingFiles_other": "Nægter at gemme »{{file}}«: indholdet af {{count}} importerede dokumenter blev ikke fundet ({{names}}). De var ikke i hukommelsen, den midlertidige cache eller den eksisterende projektfil, så at gemme nu ville gemme dem tomme. Importér dokumenterne igen, og prøv igen."
+        "missingFiles_other": "Nægter at gemme »{{file}}«: indholdet af {{count}} importerede dokumenter blev ikke fundet ({{names}}). De var ikke i hukommelsen, den midlertidige cache eller den eksisterende projektfil, så at gemme nu ville gemme dem tomme. Importér dokumenterne igen, og prøv igen.",
+        "newerFormat": "»{{file}}« er gemt med en nyere version af Magnolia ({{savedBy}}). Denne version kan vise det, men ikke gemme det, så intet af det, den nyere version har tilføjet, går tabt. Opdater Magnolia for at arbejde med dette projekt."
       },
-      "typesetFailed": "Magnolia kunne ikke sætte dokumentet op som sider. Prøv at gemme det igen i det program, det kom fra, eller gem det som PDF, og importér den."
+      "typesetFailed": "Magnolia kunne ikke sætte dokumentet op som sider. Prøv at gemme det igen i det program, det kom fra, eller gem det som PDF, og importér den.",
+      "save": {
+        "noPermission": "Magnolia har ikke tilladelse til at ændre projektfilen eller den mappe, den ligger i. Kontrollér, at mappen ikke er låst eller skrivebeskyttet, eller gem en kopi et andet sted.",
+        "diskFull": "Der er ikke nok ledig plads på disken. Frigør noget plads, og prøv igen.",
+        "notFound": "Projektets mappe kan ikke findes. Den er måske flyttet eller omdøbt, eller ligger på en disk, der ikke er tilsluttet."
+      },
+      "caseCategory": "Case",
+      "documentDescription": "Beskrivelse af {{name}}",
+      "layoutChanged": "Dokumentets layout ændrede sig, mens det blev skrevet som PDF. Prøv at importere det igen."
     }
   },
   "tools": {
@@ -299,7 +318,9 @@
     "maximise": "Maksimer",
     "restore": "Gendan",
     "close": "Luk",
-    "groupTeam": "Team"
+    "groupTeam": "Team",
+    "groupAi": "AI",
+    "aiReviewTitle": "De ændringer, AI-apps har foreslået, til godkendelse eller afvisning"
   },
   "project": {
     "lockedTitle": "{{name}} arbejder i filen – overtag, eller opret en kopi for at redigere",
@@ -690,7 +711,16 @@
     "exportCodedPdfTitle": "Eksportér dokumentet som PDF med de kodede segmenter fremhævet og mærket",
     "exportingPdf": "Eksporterer…",
     "exportPdfWithCodes": "Eksportér som PDF med koder",
-    "exportPdfPlain": "Eksportér som PDF"
+    "exportPdfPlain": "Eksportér som PDF",
+    "keyboardHint": "Piletasterne bevæger sig gennem teksten, og med Skift markerer de den. En kodes genvej, eller Skift+F10 for menuen, koder derefter markeringen.",
+    "selectedText": "Markeret: {{text}}",
+    "videoKeysHint": "Mellemrum afspiller og sætter på pause. I markerer starten på et stykke, der skal kodes, og O slutningen; derefter koder en kodes genvej, en ny kode eller indsættelse af en kode det. Escape rydder markeringerne.",
+    "markedStart": "Start markeret ved {{time}}.",
+    "markedStretch": "Markeret fra {{start}} til {{end}}.",
+    "markEndBeforeStart": "Slutningen skal komme efter starten.",
+    "marksCleared": "Markeringer ryddet.",
+    "areaKeysHint": "Enter tegner et område midt på siden. Piletasterne flytter det; med Skift ændrer de størrelsen, med Alt i mindre trin. Derefter koder en kodes genvej, Skift+F10, en ny kode eller indsættelse af en kode det. Escape rydder det.",
+    "areaAt": "Område på side {{page}}: {{left}} % fra venstre, {{top}} % fra toppen, {{width}} % bredt, {{height}} % højt."
   },
   "tabs": {
     "untitledMap": "Kort uden navn",
@@ -700,7 +730,8 @@
     "mergeProjects": "Flet projekter",
     "unsavedChanges": "Ikke-gemte ændringer",
     "closeTab": "Luk fanen",
-    "unsavedQuestion": "»{{name}}« har ændringer, der ikke er gemt. Hvad vil du gøre?"
+    "unsavedQuestion": "»{{name}}« har ændringer, der ikke er gemt. Hvad vil du gøre?",
+    "openDocuments": "Åbne dokumenter"
   },
   "notes": {
     "untitled": "Note uden navn",
@@ -856,6 +887,16 @@
     "text_other": "Indholdet blev aldrig gemt i .qdpx-filen og kan ikke gendannes fra den. Genimportér originalerne for at reparere projektet – dine koder bevares, og næste gang du gemmer, indlejres filerne permanent.",
     "reimport": "Genimportér…",
     "reimporting": "Genimporterer…"
+  },
+  "saveFailed": {
+    "title": "Dine ændringer bliver ikke gemt",
+    "retrying": "Magnolia bliver ved med at prøve. Du kan også gemme projektet et andet sted.",
+    "tryAgain": "Prøv igen",
+    "saveAs": "Gem som…",
+    "saving": "Gemmer…",
+    "lockedBy": "{{name}} har nu kontrollen over projektet.",
+    "pill": "Ikke gemt",
+    "pillTitle": "Projektet kunne ikke gemmes, så dine seneste ændringer er ikke gemt. Klik for detaljer."
   },
   "memoEdit": {
     "deleteConfirm": "Slet memoet »{{title}}«? Det kan ikke fortrydes.",
@@ -1091,7 +1132,17 @@
     "save": "Gem forespørgsel",
     "fromDocuments": "Fra disse dokumenter",
     "findContent": "Find dette indhold",
-    "namePlaceholder": "Forespørgslens navn…"
+    "namePlaceholder": "Forespørgslens navn…",
+    "canvas": "Forespørgsel",
+    "connectTo": "Forbind til",
+    "replaces": "erstatter {{name}}",
+    "disconnectFrom": "Afbryd fra {{name}}",
+    "takes": "Modtager {{names}}.",
+    "goesTo": "Går til {{names}}.",
+    "boxKeysHint": "Piletasterne flytter den. Skift+F10 forbinder den med en anden boks, afbryder eller sletter den.",
+    "operatorLabel": "Operator",
+    "removeInputN": "Fjern input {{n}}",
+    "searchTextLabel": "Tekst, der skal søges efter"
   },
   "queryDesc": {
     "docs_one": "{{count}} dok.",
@@ -1257,7 +1308,15 @@
     "selectedDocuments": "Valgte dokumenter",
     "noneSelected": "Ingen dokumenter valgt. Forbind noderne til Resultat.",
     "survey": "Undersøgelse",
-    "statusHint": "Træk dokumenter og tags til lærredet · Forbind noderne til Resultat · Træk spørgsmål og respondenter fra undersøgelser hertil for at vælge dem"
+    "statusHint": "Træk dokumenter og tags til lærredet · Forbind noderne til Resultat · Træk spørgsmål og respondenter fra undersøgelser hertil for at vælge dem",
+    "canvas": "Dokumentvalg",
+    "categoryLabel": "Kategori",
+    "valueLabel": "Værdi",
+    "value2Label": "Anden værdi",
+    "typeLabel": "Dokumenttype",
+    "folderLabel": "Mappe",
+    "removeDoc": "Fjern {{name}}",
+    "documentsInBox": "Dokumenter i denne boks"
   },
   "prefs": {
     "cat": {
@@ -1266,7 +1325,8 @@
       "mediaPlayback": "Medieafspilning",
       "paperSize": "Papirstørrelse",
       "updates": "Opdateringer",
-      "support": "Støt Magnolia"
+      "support": "Støt Magnolia",
+      "aiAssistance": "AI-assistance"
     },
     "toolbarStyle": {
       "ribbon": "Bånd",
@@ -1345,7 +1405,8 @@
       "logbook": "Logbog",
       "memos": "Memoer",
       "quotes": "Citater",
-      "tabs": "Faner"
+      "tabs": "Faner",
+      "ai": "AI-assistance"
     },
     "mergeBlocks": "Afslut eller annuller fletningen for at bruge andre paneler",
     "noCodesInReport": "Koder kan ikke føjes til en rapport",
@@ -1672,7 +1733,12 @@
     "networkNote": "{{shown}}. Linjerne forbinder de ord, der følger efter hinanden i dem; udeladte ord tegnes ikke.",
     "comingSoon": "{{name}} – tabeller for {{tool}} kommer snart.",
     "couldNotRegenerate": "Analysen kunne ikke genskabes.",
-    "respondentN": "Respondent {{n}}"
+    "respondentN": "Respondent {{n}}",
+    "codeOrder": "Rækkefølge af koder",
+    "preview": "Eksempel",
+    "previewUpdating": "Opdaterer…",
+    "showPreview": "Vis eksempel",
+    "hidePreview": "Skjul eksempel"
   },
   "map": {
     "doubleClickToEdit": "Dobbeltklik for at redigere",
@@ -1723,7 +1789,12 @@
       "survey-respondent": "RESP",
       "survey-question": "SPØRGSMÅL",
       "survey-cell": "SVAR"
-    }
+    },
+    "text": "Tekst",
+    "connectTo": "Forbind til",
+    "disconnectFrom": "Afbryd fra {{name}}",
+    "linkedTo": "Forbundet med {{names}}.",
+    "boxKeysHint": "Piletasterne flytter den, Enter åbner den, Delete sletter den. Skift+F10 forbinder den med en anden boks eller afbryder den."
   },
   "memoPlace": {
     "deletedDocuments": "Slettede dokumenter",
@@ -1979,5 +2050,148 @@
     "singleProject": "kun i ét projekt",
     "computed": "Beregnet",
     "reportEmpty": "Gem analysen med resultater for at vise den her."
+  },
+  "newerFormat": {
+    "title": "Åbnet skrivebeskyttet",
+    "text": "Dette projekt er gemt med en nyere version af Magnolia ({{savedBy}}). Du kan se det her, men ændringer bliver ikke gemt, så intet af det, den nyere version har tilføjet, går tabt. Opdater Magnolia for at arbejde med det.",
+    "cantSave": "Dette projekt er gemt med en nyere version af Magnolia ({{savedBy}}), så denne version kan hverken gemme det eller gemme en kopi af det. Opdater Magnolia for at arbejde med det.",
+    "pill": "Skrivebeskyttet",
+    "pillTitle": "En nyere Magnolia har gemt dette projekt, så ændringer kan ikke gemmes. Klik for detaljer."
+  },
+  "notKept": {
+    "title": "Noget af dette projekt kan ikke bevares i Magnolia",
+    "intro": "Det er lavet i et andet program og indeholder ting, Magnolia ikke har plads til:",
+    "documentCodings_one": "Kodninger af hele optagelser uden transskription: {{count}}",
+    "documentCodings_other": "Kodninger af hele optagelser uden transskription: {{count}}",
+    "memoCodings_one": "Kodninger i memoer: {{count}}",
+    "memoCodings_other": "Kodninger i memoer: {{count}}",
+    "memoAttachments_one": "Memoer knyttet til en kode, en kodning, et link eller et stykke af en optagelse (memoet bevares, men løst): {{count}}",
+    "memoAttachments_other": "Memoer knyttet til en kode, en kodning, et link eller et stykke af en optagelse (memoet bevares, men løst): {{count}}",
+    "descriptions_one": "Beskrivelser af transskriptioner, memoer eller variabler: {{count}}",
+    "descriptions_other": "Beskrivelser af transskriptioner, memoer eller variabler: {{count}}",
+    "attachedTexts_one": "Tekster knyttet til billeder eller områder i PDF’er: {{count}}",
+    "attachedTexts_other": "Tekster knyttet til billeder eller områder i PDF’er: {{count}}",
+    "links_one": "Links mellem elementer: {{count}}",
+    "links_other": "Links mellem elementer: {{count}}",
+    "caseLinks_one": "Links fra cases til koder eller passager: {{count}}",
+    "caseLinks_other": "Links fra cases til koder eller passager: {{count}}",
+    "setMemos_one": "Memoer i sæt: {{count}}",
+    "setMemos_other": "Memoer i sæt: {{count}}",
+    "extraTranscripts_one": "Ekstra transskriptioner af optagelser (kun den første bevares): {{count}}",
+    "extraTranscripts_other": "Ekstra transskriptioner af optagelser (kun den første bevares): {{count}}",
+    "advice": "Intet er ændret i filen endnu, men når Magnolia gemmer projektet oven i den, forsvinder disse fra den. Gem projektet som en ny fil nu for at beholde originalen, som den er.",
+    "pill": "Ikke alt bevares",
+    "pillTitle": "Filen indeholder ting, Magnolia ikke kan bevare: gemmer du oven i den, forsvinder de. Klik for detaljer."
+  },
+  "keys": {
+    "pickedUp": "{{name}} samlet op. Gå derhen, hvor det hører hjemme, og tryk {{paste}} for at lægge det der, eller Escape for at annullere.",
+    "put": "{{name}} lagt der.",
+    "cantPut": "{{name}} kan ikke være der.",
+    "cancelled": "Lagt fra dig."
+  },
+  "diagnostics": {
+    "title": "Diagnostiske oplysninger",
+    "short": "Diagnostik",
+    "description": "Versioner, indstillinger og seneste fejl, til at vedlægge, når du rapporterer et problem",
+    "explain": "Vedlæg dette, når du rapporterer et problem. Det indeholder Magnolias og dit systems versioner, nogle indstillinger, projektets størrelse og de seneste fejl, Magnolia er stødt på, men intet fra selve projektet (fejlmeddelelser kan nævne et dokument).",
+    "gathering": "Indsamler…",
+    "copy": "Kopiér",
+    "copied": "Kopieret. Indsæt det i din rapport.",
+    "copyFailed": "Kunne ikke kopiere: markér teksten, og kopiér den."
+  },
+  "ai": {
+    "log": {
+      "title_one": "AI-assistance: {{count}} ændring godkendt",
+      "title_other": "AI-assistance: {{count}} ændringer godkendt",
+      "newCode": "Ny kode **{{name}}**",
+      "editCode": "Ændrede koden **{{name}}**",
+      "addCoding": "Kodede »{{quote}}« i {{document}} med **{{code}}**",
+      "removeCoding": "Fjernede **{{code}}** fra »{{quote}}« i {{document}}",
+      "proposedBy": "Foreslået af {{model}}."
+    },
+    "fail": {
+      "noParent": "Koden, den skulle ligge under, er ikke længere i projektet.",
+      "noCode": "Koden er ikke længere i projektet.",
+      "noDocument": "Dokumentet er ikke længere i projektet.",
+      "textChanged": "Dokumentets tekst er ændret dér, siden ændringen blev foreslået.",
+      "codingGone": "Den kodning er ikke længere i projektet."
+    },
+    "pane": {
+      "openSettings": "Åbn Indstillinger",
+      "appAsks": "{{name}} vil gerne bruge dette projekt.",
+      "appsTitle": "Lad AI-apps på denne computer bruge dette projekt?",
+      "allowApps": "Tillad",
+      "notNow": "Ikke nu",
+      "stopApps": "Tilbagekald AI-adgang",
+      "responsibility": "Det er dit ansvar at sikre, at din brug af kunstig intelligens overholder alle de juridiske og etiske forpligtelser, du har over for de relevante interessenter."
+    },
+    "review": {
+      "title": "AI-assistance",
+      "show": "Vis",
+      "filter": {
+        "pending": "Til gennemgang ({{count}})",
+        "approved": "Godkendte ({{count}})",
+        "denied": "Afviste ({{count}})"
+      },
+      "empty": {
+        "pending": "Intet at gennemgå. Bed din AI-skrivebordsapp om forslag til koder eller kodninger.",
+        "approved": "Ingen ændringer godkendt endnu.",
+        "denied": "Ingen ændringer afvist."
+      },
+      "approve": "Godkend",
+      "deny": "Afvis",
+      "approveAll": "Godkend alle",
+      "denyAll": "Afvis alle",
+      "applied_one": "{{count}} ændring foretaget. Fortryd tager den tilbage.",
+      "applied_other": "{{count}} ændringer foretaget. Fortryd tager dem tilbage.",
+      "appliedSome": "{{count}} foretaget; {{failed}} kunne ikke foretages (se Afviste).",
+      "denied_one": "{{count}} ændring afvist.",
+      "denied_other": "{{count}} ændringer afvist.",
+      "kind": {
+        "newCode": "Ny kode",
+        "removal": "Fjern kodning",
+        "editCode": "Ændring af kode",
+        "coding": "Ny kodning"
+      },
+      "rename": "Omdøb til »{{name}}«",
+      "describe": "Ny beskrivelse",
+      "noDescription": "ingen",
+      "moveUnder": "Flyt under {{name}}",
+      "moveTop": "Flyt til øverste niveau",
+      "missingCode": "(en kode, der ikke længere er i projektet)",
+      "missingDocument": "(et dokument, der ikke længere er i projektet)",
+      "reason": "AI’ens begrundelse: {{reason}}",
+      "alsoApproves_one": "Når du godkender dette, godkender du også den nye kode, det kræver.",
+      "alsoApproves_other": "Når du godkender dette, godkender du også de {{count}} nye koder, det kræver.",
+      "failed": "Kunne ikke foretages: {{why}}",
+      "showInDocument": "Vis i dokumentet",
+      "status": {
+        "approved": "Godkendt",
+        "denied": "Afvist",
+        "failed": "Ikke foretaget",
+        "pending": "Til gennemgang"
+      },
+      "appsOff": "AI-apps på denne computer kan endnu ikke bruge Magnolia: tillad dem i Indstillinger. Derefter vises de koder og kodninger, som Claude Desktop (eller en anden AI-app) foreslår, her, så du kan godkende eller afvise dem.",
+      "position": "{{n}} af {{count}}",
+      "listLabel": "Foreslåede ændringer",
+      "viewFocused": "Fokuseret",
+      "viewList": "Liste",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ for at flytte",
+      "keysList": "↑ ↓ for at flytte · Mellemrum for at åbne eller lukke · {{approve}} eller Enter for at godkende · {{reject}} eller Delete for at afvise"
+    },
+    "apps": {
+      "intro": "Med et Claude-abonnement kan du bruge Claude Desktop med Magnolia uden en API-nøgle: den læser det åbne projekt og foreslår ændringer, som du godkender eller afviser i Magnolia. Andre apps, der understøtter Model Context Protocol (MCP), virker også.",
+      "allow": "Lad AI-apps på denne computer bruge Magnolia",
+      "howProjects": "Du bliver stadig spurgt først for hvert projekt, i projektets panel AI-assistance. Dér vises det, en app læser, og de ændringer, den foreslår, venter i fremviseren for AI-assistance. Appen sender det, den læser, til sin egen AI-tjeneste.",
+      "addToClaude": "Føj Magnolia til Claude Desktop",
+      "added": "Tilføjet. Afslut og genåbn Claude Desktop, så vises Magnolia under Connectors.",
+      "noClaude": "Claude Desktop er ikke installeret på denne computer.",
+      "badSettings": "Magnolia kunne ikke læse Claude Desktops indstillingsfil og lod den derfor være, som den var. Tilføj Magnolia manuelt (se Andre apps).",
+      "addFailed": "Magnolia kunne ikke ændre Claude Desktops indstillinger ({{detail}}).",
+      "otherApps": "Andre apps",
+      "otherAppsText": "Tilføj dette i en anden apps indstillinger for MCP-servere:"
+    }
   }
 }

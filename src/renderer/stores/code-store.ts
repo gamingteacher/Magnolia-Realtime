@@ -4,6 +4,8 @@ import { generateGuid } from '../utils/guid'
 import { useProjectStore } from './project-store'
 import { useDocumentStore } from './document-store'
 import { makeHmrSafe } from './hmr-preserve'
+import { noteBulkReset } from './empty-save-guard'
+import { flattenCodes } from '../utils/code-tree'
 
 interface CodeState {
   codes: Code[]
@@ -37,15 +39,6 @@ function findInTree(codes: Code[], guid: string): Code | undefined {
     if (found) return found
   }
   return undefined
-}
-
-function flattenCodes(codes: Code[]): Code[] {
-  const result: Code[] = []
-  for (const code of codes) {
-    result.push(code)
-    result.push(...flattenCodes(code.children))
-  }
-  return result
 }
 
 function removeFromTree(codes: Code[], guid: string): Code[] {
@@ -86,10 +79,8 @@ function insertNearSibling(
   position: 'before' | 'after'
 ): Code[] {
   const result: Code[] = []
-  let found = false
   for (const c of codes) {
     if (c.guid === siblingGuid) {
-      found = true
       if (position === 'before') {
         result.push(code, c)
       } else {
@@ -100,16 +91,6 @@ function insertNearSibling(
     }
   }
   return result
-}
-
-/** Find the parent guid of a code, or null if it's at root */
-function findParentGuid(codes: Code[], targetGuid: string): string | null | undefined {
-  for (const c of codes) {
-    if (c.children.some((ch) => ch.guid === targetGuid)) return c.guid
-    const found = findParentGuid(c.children, targetGuid)
-    if (found !== undefined) return found
-  }
-  return undefined // not found at all
 }
 
 export const useCodeStore = create<CodeState>((set, get) => ({
@@ -228,10 +209,10 @@ export const useCodeStore = create<CodeState>((set, get) => ({
     // Recode the merged codes' segments with the target. A passage coded
     // with both would end up with the target twice; keep one.
     const ds = useDocumentStore.getState()
-    const newSources = ds.sources.map((s: any) => ({
+    const newSources = ds.sources.map((s) => ({
       ...s,
-      selections: s.selections.map((sel: any) => {
-        if (!sel.codings?.some((c: any) => recoded.has(c.codeGuid))) return sel
+      selections: s.selections.map((sel) => {
+        if (!sel.codings?.some((c) => recoded.has(c.codeGuid))) return sel
         let seenTarget = false
         const codings = []
         for (const coding of sel.codings) {
@@ -264,7 +245,10 @@ export const useCodeStore = create<CodeState>((set, get) => ({
 
   flatCodes: () => flattenCodes(get().codes),
 
-  clearAll: () => set({ codes: [] })
+  clearAll: () => {
+    noteBulkReset()
+    set({ codes: [] })
+  }
 }))
 
 makeHmrSafe('codeStore', useCodeStore)

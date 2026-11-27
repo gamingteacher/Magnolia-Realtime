@@ -1,14 +1,10 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs, SurveyEntityRef } from '../../models/types'
+import type { AnalysisInitData, SurveyEntityRef } from '../../models/types'
 import { Icon, faFont } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
-import {
-  emptyDocumentFilter,
-  type DocumentFilterState
-} from '../DocumentSelector/DocumentSelector'
+import { type DocumentFilterState } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
 import { documentFilterFromConfig } from './documents-filter'
-import { toCsv, resolveFilteredSources, applySurveyCellScope, columnData } from './analysis-helpers'
+import { toCsv, filteredSourcesOf, applySurveyCellScope, columnData, cellScopeOf } from './analysis-helpers'
 import { stopWordsText } from './stop-words'
 import { StopWordsPicker } from './StopWordsPicker'
 import { countWords, sourceTexts, codedPassageTexts, queryPassageTexts, wordFilter, type WordQueryCodes } from './word-counts'
@@ -47,6 +43,9 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { SegmentedControl } from './SegmentedControl'
 import { useTranslation } from 'react-i18next'
 import { formatNumber, currentLanguage } from '../../i18n'
+import type { CellScope } from '../../utils/narrow-query'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
+import { dropZone } from '../../utils/key-activate'
 
 interface Props {
   data: AnalysisInitData
@@ -160,11 +159,15 @@ function useThemeAccentHsl(): { h: number; s: number; l: number } {
   return useMemo(() => {
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
     return parseColorToHsl(raw) ?? { h: 211, s: 100, l: 50 }
+    // The colour comes from the page's CSS, which React can't see change:
+    // `tick` (bumped when the theme does) says when to read it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick])
 }
 
 export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.wordFrequencies.label'))
   const [docFilter, setDocFilter] = useState<DocumentFilterState>(documentFilterFromConfig(savedConfig))
   const [groupBy, setGroupBy] = useState<GroupByEntry[]>(
     () => savedConfig?.groupBy ?? migrateLegacyGroupBy(savedConfig?.groupByTags)
@@ -198,7 +201,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
     () => ({ docFilter, includeWords, excludeWords, wordCount, groupBy, textSource, codeGuids, includeSubcodes, queryGuids }),
     [docFilter, includeWords, excludeWords, wordCount, groupBy, textSource, codeGuids, includeSubcodes, queryGuids]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     docFilter: documentFilterFromConfig(savedConfig),
     includeWords: savedConfig?.includeWords ?? '',
     excludeWords: savedConfig?.excludeWords ?? stopWordsText(currentLanguage()),
@@ -208,7 +211,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
     codeGuids: savedConfig?.codeGuids ?? [],
     includeSubcodes: savedConfig?.includeSubcodes ?? true,
     queryGuids: savedConfig?.queryGuids ?? []
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -224,7 +227,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
 
@@ -232,14 +235,10 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
   // questions and respondents chosen in From these documents plus, for a
   // respondent / tagged series, that series'
   // narrowing.
-  const surveyScope = useCallback((series?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): SurveyCellScopeArgs | undefined => {
-    const s: SurveyCellScopeArgs = {}
-    if (docFilter.questionScope?.length) s.questionScope = docFilter.questionScope
-    if (docFilter.respondentScope?.length) s.respondentScope = docFilter.respondentScope
-    if (series?.respondentRef) s.respondentScope = [series.respondentRef]
-    if (series?.tagScopeGuids?.length) s.tagGuids = series.tagScopeGuids
-    return s.questionScope || s.respondentScope || s.tagGuids ? s : undefined
-  }, [docFilter.questionScope, docFilter.respondentScope])
+  const surveyScope = useCallback(
+    (col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): CellScope | undefined => cellScopeOf(docFilter, col),
+    [docFilter]
+  )
 
   // Auto-add a Group-by chip for each survey and notebook in scope.
   const dismissAutoGroup = useAutoGroupBy(filteredSourceGuids, data, savedConfig, setGroupBy)
@@ -255,7 +254,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
     dismissAutoGroup(entry)
     const key = groupByKey(entry)
     setGroupBy((p) => p.filter((e) => groupByKey(e) !== key))
-  }, [])
+  }, [dismissAutoGroup])
 
   const filter = useMemo(() => wordFilter(includeWords, excludeWords), [includeWords, excludeWords])
 
@@ -313,7 +312,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
     }
     const built = buildSurveyAwareColumns(groupBy, data, filteredSourceGuids, sourceMap, { includeSubtotals: true })
     return { series: built.columns as Series[], seriesGroups: built.headerGroups }
-  }, [coded, codeSets, codeMap, byQuery, queryRuns, groupBy, filteredSourceGuids, data, sourceMap])
+  }, [coded, byQuery, groupBy, data, filteredSourceGuids, sourceMap, codeSets, codeMap, queryRuns, t])
 
   const seriesColor = useCallback(
     (si: number) => series[si]?.color || SERIES_COLORS[si % SERIES_COLORS.length],
@@ -373,7 +372,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
       rows.push([word, String(count)])
     }
     window.api.exportCsv(toCsv(rows), 'word-frequencies.csv')
-  }, [wordFreqs])
+  }, [t, wordFreqs])
 
   const handleExportChart = useCallback(() => {
     if (!chartRef.current) return
@@ -606,6 +605,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
               }
             }}
             onDragLeave={() => setTagDropOver(false)}
+            {...dropZone(t('analysis.groupedBy'))}
             onDrop={handleTagDrop}
           >
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: groupBy.length > 0 ? 8 : 0, position: 'relative', zIndex: 1 }}>
@@ -639,7 +639,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
           <div className="analysis-section" style={{ flex: 1 }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>{t('analysis.onlyTheseWords')}</div>
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>{t('words.onlyHint')}</div>
-            <textarea
+            <textarea aria-label={t('analysis.onlyTheseWords')}
               value={includeWords}
               onChange={(e) => setIncludeWords(e.target.value)}
               placeholder={t('analysis.wordsPlaceholder')}
@@ -650,7 +650,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>{t('analysis.leaveOutWords')}</div>
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>{t('words.stopWordsHint')}</div>
             <StopWordsPicker value={excludeWords} onChange={setExcludeWords} />
-            <textarea
+            <textarea aria-label={t('analysis.leaveOutWords')}
               value={excludeWords}
               onChange={(e) => setExcludeWords(e.target.value)}
               style={{ width: '100%', height: 60, resize: 'vertical' }}
@@ -669,7 +669,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
               <button className="secondary" style={{ fontSize: 10, padding: '3px 8px' }} onClick={handleExportCsv}>{t('analysis.exportCsv')}</button>
             </div>
             <div style={{ maxHeight: 350, overflowY: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%' }}>
+              <table {...tableKeys} style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%' }}>
                 <thead>
                   <tr>
                     <th style={{ padding: '3px 6px', borderBottom: '1px solid var(--border-color)', textAlign: 'start' }}>{t('words.word')}</th>
@@ -678,7 +678,7 @@ export function WordFrequencies({ data: propData, savedConfig, inTab }: Props) {
                 </thead>
                 <tbody>
                   {wordFreqs.slice(0, 200).map(([word, count]) => (
-                    <tr key={word} onClick={() => handleWordClick(word)} style={{ cursor: 'pointer' }} title={coded ? t('words.searchCoded', { word }) : byQuery ? t('words.searchQuery', { word }) : t('words.search', { word })}>
+                    <tr {...gridCell()} key={word} onClick={() => handleWordClick(word)} style={{ cursor: 'pointer' }} title={coded ? t('words.searchCoded', { word }) : byQuery ? t('words.searchQuery', { word }) : t('words.search', { word })}>
                       <td style={{ padding: '2px 6px', borderBottom: '1px solid var(--border-color)' }}>{word}</td>
                       <td style={{ padding: '2px 6px', borderBottom: '1px solid var(--border-color)', textAlign: 'end' }}>{formatNumber(count)}</td>
                     </tr>

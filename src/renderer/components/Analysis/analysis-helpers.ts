@@ -1,5 +1,7 @@
 import type { PlainTextSelection, AnalysisInitData, SurveyEntityRef } from '../../models/types'
 import { resolveTagCellScope } from '../../utils/survey-cell-scope'
+import { resolveDocGraph, type DocumentFilterState } from '../../utils/document-graph'
+import type { CellScope } from '../../utils/narrow-query'
 import { formatPercent } from '../../i18n'
 import { deriveVideoTimeRange, transcriptTimeRange } from '../DocumentViewer/video-time-utils'
 import { selectionsOverlap, placeInTime } from '../../utils/query-engine'
@@ -145,6 +147,33 @@ function unionLength(ranges: { start: number; end: number }[]): number {
  *  (or if it can't be), it's estimated from the furthest corner of any box
  *  on it, and a recording's unknown length from the latest moment coded
  *  in it — see sizeEstimated. */
+// Per-call lookups a grid makes thousands of times (a code × a column ×
+// its documents): a document by guid, and a text's length in codepoints
+// (counting a long transcript's characters is the slow part). Cached
+// against the data's own arrays and strings, so new data is new caches.
+const sourceIndexes = new WeakMap<object, Map<string, AnalysisInitData['sources'][number]>>()
+function sourceOf(data: AnalysisInitData, guid: string): AnalysisInitData['sources'][number] | undefined {
+  let index = sourceIndexes.get(data.sources)
+  if (!index) {
+    index = new Map(data.sources.map((s) => [s.guid, s]))
+    sourceIndexes.set(data.sources, index)
+  }
+  return index.get(guid)
+}
+const lengthCaches = new WeakMap<object, Map<string, number>>()
+/** The length of `data.sourceContents[guid]` in codepoints (cached). */
+export function contentLength(data: AnalysisInitData, guid: string): number {
+  let cache = lengthCaches.get(data.sourceContents)
+  if (!cache) { cache = new Map(); lengthCaches.set(data.sourceContents, cache) }
+  let len = cache.get(guid)
+  if (len === undefined) {
+    const content = data.sourceContents[guid]
+    len = content ? cpLen(content) : 0
+    cache.set(guid, len)
+  }
+  return len
+}
+
 export function codeFrequencyInSource(
   data: AnalysisInitData,
   sourceGuid: string,
@@ -154,7 +183,7 @@ export function codeFrequencyInSource(
   const codeSels = selectionsWithCode(sels, codeGuid)
   if (codeSels.length === 0) return 0
 
-  const source = data.sources.find((s) => s.guid === sourceGuid)
+  const source = sourceOf(data, sourceGuid)
   const sourceType = source?.sourceType ?? 'text'
 
   if (sourceType === 'survey') {
@@ -178,7 +207,7 @@ export function codeFrequencyInSource(
       const ranges = times.map((t) => ({ start: t!.startTime, end: t!.endTime }))
       return (unionLength(clipRanges(ranges, duration)) / duration) * 100
     }
-    const totalCp = content ? Array.from(content).length : 0
+    const totalCp = content ? contentLength(data, sourceGuid) : 0
     if (totalCp > 0) {
       const ranges = codeSels.map((s) => ({ start: s.startPosition, end: s.endPosition }))
       return (unionLength(clipRanges(ranges, totalCp)) / totalCp) * 100
@@ -191,8 +220,7 @@ export function codeFrequencyInSource(
   if (sourceType === 'pdf') {
     const codeBoxes = codeSels.filter((s) => !!s.pdfRegion)
     const codeText = codeSels.filter((s) => !s.pdfRegion && s.endPosition > s.startPosition)
-    const content = data.sourceContents[sourceGuid]
-    const totalCp = content ? Array.from(content).length : 0
+    const totalCp = contentLength(data, sourceGuid)
     const parts: number[] = []
     if (codeText.length > 0 && totalCp > 0) {
       parts.push((unionLength(clipRanges(codeText.map((s) => ({ start: s.startPosition, end: s.endPosition })), totalCp)) / totalCp) * 100)
@@ -202,8 +230,7 @@ export function codeFrequencyInSource(
   }
 
   // text / markdown / fallback
-  const content = data.sourceContents[sourceGuid]
-  const totalCp = content ? Array.from(content).length : 0
+  const totalCp = contentLength(data, sourceGuid)
   if (totalCp === 0) return 0
   const ranges = codeSels.map((s) => ({ start: s.startPosition, end: s.endPosition }))
   const covered = unionLength(clipRanges(ranges, totalCp))
@@ -213,7 +240,7 @@ export function codeFrequencyInSource(
 /** A recording's length in seconds: its own, or — when unknown — the
  *  latest moment coded in it (see sizeEstimated). */
 function recordingLength(data: AnalysisInitData, sourceGuid: string): number {
-  const own = data.sources.find((s) => s.guid === sourceGuid)?.duration ?? 0
+  const own = sourceOf(data, sourceGuid)?.duration ?? 0
   if (own > 0) return own
   let latest = 0
   for (const s of data.sourceSelections[sourceGuid] || []) if (s.timeRange) latest = Math.max(latest, s.timeRange.endTime)
@@ -322,6 +349,35 @@ export function toCsv(rows: string[][]): string {
         .join(',')
     )
     .join('\n')
+}
+
+/**
+ * The documents a tool's filter selects. A filter drawn as a graph is
+ * resolved from the graph, live (as the query engine does), so documents
+ * added since count; its tags are only for narrowing survey cells (see
+ * applySurveyCellScope). Its documents and tags mustn't be added up: for
+ * "tag A AND tag B" that would take every document with either. A filter
+ * saved before graphs (or a graph selecting nothing) adds its parts up as
+ * it always has (resolveFilteredSources).
+ */
+export function filteredSourcesOf(
+  data: AnalysisInitData,
+  docFilter: Partial<Pick<DocumentFilterState, 'sourceGuids' | 'tagGuids' | 'tagExcludeGuids' | 'typeInclude' | 'typeExclude' | 'graph'>>
+): string[] {
+  const graph = docFilter.graph
+  if (graph?.nodes?.length) {
+    const resolved = resolveDocGraph(graph.nodes, graph.conns, {
+      sources: data.sources,
+      tags: data.tags,
+      tagMembers: data.tagMembers,
+      folders: data.folders,
+      sourceFolder: data.sourceFolder ?? {},
+      respondentTagMembers: data.respondentTagMembers ?? {},
+      questionTagMembers: data.questionTagMembers ?? {}
+    })
+    if (resolved.length > 0) return resolved
+  }
+  return resolveFilteredSources(data, docFilter.sourceGuids ?? [], docFilter.tagGuids ?? [], docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude)
 }
 
 /** Resolve which source guids are active based on the doc filter (union/inclusive, then exclude) */
@@ -438,12 +494,24 @@ export function applySurveyCellScope(
     return true
   }
 
+  // Only a survey's cells can be out of scope, and with no tag constraint
+  // only the surveys the respondent / question scopes name: every other
+  // document keeps its selections as they are (not copied). A grid with a
+  // column per respondent scopes the data once per column, so copying
+  // every document's selections each time made a large project's
+  // respondent columns take seconds.
+  const surveys = new Set(data.sources.filter((s) => s.sourceType === 'survey').map((s) => s.guid))
+  const named = scope.hasConstraint
+    ? null
+    : new Set([...(filter.respondentScope ?? []), ...(filter.questionScope ?? [])].map((r) => r.sourceGuid))
+  const affected = (sg: string) => surveys.has(sg) && (!named || named.has(sg))
+
   const scoped: Record<string, PlainTextSelection[]> = {}
   for (const sg of Object.keys(data.sourceSelections)) {
     const sels = data.sourceSelections[sg]
-    scoped[sg] = sels.filter(
-      (sel) => !sel.surveyCell || cellKept(sg, sel.surveyCell.respondentId, sel.surveyCell.questionId)
-    )
+    scoped[sg] = affected(sg)
+      ? sels.filter((sel) => !sel.surveyCell || cellKept(sg, sel.surveyCell.respondentId, sel.surveyCell.questionId))
+      : sels
   }
   // Scope the codable-cell denominator the same way, so "% of survey"
   // is relative to the in-scope cells (not the whole survey) when a
@@ -452,7 +520,7 @@ export function applySurveyCellScope(
   if (scopedCells) {
     const next: NonNullable<AnalysisInitData['surveyCodableCells']> = {}
     for (const sg of Object.keys(scopedCells)) {
-      next[sg] = scopedCells[sg].filter((c) => cellKept(sg, c.respondentId, c.questionId))
+      next[sg] = affected(sg) ? scopedCells[sg].filter((c) => cellKept(sg, c.respondentId, c.questionId)) : scopedCells[sg]
     }
     scopedCells = next
   }
@@ -606,4 +674,24 @@ export function resultRowTotal<R extends { sourceGuid: string; selectionGuid?: s
  *  value is the average of their percentages (one per document). */
 export function isAverageColumn(col: { sourceGuids: string[] }): boolean {
   return col.sourceGuids.length > 1
+}
+
+/** What a clicked number covers (see CellScope): the tool's own filter,
+ *  which it counts under, and the clicked column's tags or respondent. */
+export function cellScopeOf(
+  docFilter: { tagGuids?: string[]; tagExcludeGuids?: string[]; questionScope?: SurveyEntityRef[]; respondentScope?: SurveyEntityRef[] },
+  col?: { tagScopeGuids?: string[]; respondentRef?: SurveyEntityRef }
+): CellScope | undefined {
+  const filter: NonNullable<CellScope['filter']> = {}
+  if (docFilter.tagGuids?.length) filter.tagGuids = docFilter.tagGuids
+  if (docFilter.tagExcludeGuids?.length) filter.tagExcludeGuids = docFilter.tagExcludeGuids
+  if (docFilter.questionScope?.length) filter.questionScope = docFilter.questionScope
+  if (docFilter.respondentScope?.length) filter.respondentScope = docFilter.respondentScope
+  const column: NonNullable<CellScope['column']> = {}
+  if (col?.tagScopeGuids?.length) column.tagGuids = col.tagScopeGuids
+  if (col?.respondentRef) column.respondentRef = col.respondentRef
+  const scope: CellScope = {}
+  if (Object.keys(filter).length > 0) scope.filter = filter
+  if (Object.keys(column).length > 0) scope.column = column
+  return scope.filter || scope.column ? scope : undefined
 }

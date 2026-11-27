@@ -297,7 +297,7 @@ export function RelationshipMap({ data, savedConfig }: Props) {
       }
       setElements((prev) => [...prev, newEl])
     },
-    []
+    [t]
   )
 
   const handleElementMove = useCallback((id: string, x: number, y: number) => {
@@ -420,7 +420,7 @@ export function RelationshipMap({ data, savedConfig }: Props) {
       createdDateTime: now,
       analysisGuid
     }
-    window.api.sendMemoUpdate({ ...memo, _isNew: true } as any)
+    window.api.sendMemoUpdate({ ...memo, _isNew: true })
     return { guid, payload: memo }
   }, [analysisGuid])
 
@@ -529,7 +529,7 @@ export function RelationshipMap({ data, savedConfig }: Props) {
     })
     setIsExisting(true)
     setLastSavedSnapshot({ elements, freeTexts, connections, pan })
-  }, [analysisGuid, saveName, elements, freeTexts, connections, pan])
+  }, [saveName, t, elements, freeTexts, connections, pan, analysisGuid])
 
   const handleDiscardChanges = useCallback(() => {
     setElements(lastSavedSnapshot.elements)
@@ -578,10 +578,6 @@ export function RelationshipMap({ data, savedConfig }: Props) {
       setShowSaveDialog(true)
     }
   }, [isExisting, handleSave])
-
-  const handleClose = useCallback(() => {
-    handleCloseRequest()
-  }, [handleCloseRequest])
 
   // Intercept the OS window-close (X button / Cmd-W). When dirty, route
   // through the in-window confirm dialog instead of letting the window

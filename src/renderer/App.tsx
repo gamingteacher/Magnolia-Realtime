@@ -4,7 +4,6 @@ import { DocumentBrowser } from './components/DocumentBrowser/DocumentBrowser'
 import { CodeBrowser, CodeEditDialog } from './components/CodeBrowser/CodeBrowser'
 import { DocumentViewer } from './components/DocumentViewer/DocumentViewer'
 import { QueryResultViewer } from './components/QueryResultViewer/QueryResultViewer'
-import { wordCondition, sentenceCondition, type WordQueryCodes } from './components/Analysis/word-counts'
 import { SavedQueries } from './components/SavedQueries/SavedQueries'
 import { SavedAnalyses } from './components/SavedAnalyses/SavedAnalyses'
 import {
@@ -18,20 +17,21 @@ import {
   faGitMerge,
   faGear,
   faChevronsLeft,
-  faChevronsRight
+  faChevronsRight,
+  faSparkles
 } from './components/Icon'
 import { LicenceDialog } from './components/Licence/LicenceDialog'
+import { DiagnosticsDialog } from './components/DiagnosticsDialog'
 import { ImportProgressDialog } from './components/ImportProgressDialog'
 import { ZoteroImportDialog } from './components/ZoteroImportDialog'
 import { importZoteroItems, type ZoteroImport } from './utils/zotero-import'
-import { isMac } from './utils/platform'
 import { sourceTypeFromExtension } from './utils/format-registry'
 import { parseSurveyGrid, type SurveyFormat } from './utils/survey/survey-parser'
 import { parseCsv } from './utils/survey/csv-parser'
 import { detectSurveyFormat } from './utils/survey/format-detect'
 import { SurveyImportDialog } from './components/SurveyImportDialog'
 import type { SurveyData, SurveyFormatData } from './models/types'
-import type { CodebookInitData, QueryResultsInitData } from './models/types'
+import type { QueryResultsInitData } from './models/types'
 
 /** A tool's name for its ad-hoc tab titles ("Code Frequencies (3)"); a
  *  report tab is "Report". */
@@ -40,39 +40,29 @@ function analysisToolTitle(toolType: string): string | undefined {
   return toolType === 'relationship-map' ? undefined : TOOL_REGISTRY[toolType]?.label
 }
 
-/** Flatten a code tree, tagging each code with its parent guid */
-function flattenCodesWithParent(
-  codes: Code[],
-  parentGuid?: string
-): { guid: string; name: string; color?: string; isCodable: boolean; parentGuid?: string }[] {
-  const result: { guid: string; name: string; color?: string; isCodable: boolean; parentGuid?: string }[] = []
-  for (const c of codes) {
-    result.push({ guid: c.guid, name: c.name, color: c.color, isCodable: c.isCodable, parentGuid })
-    result.push(...flattenCodesWithParent(c.children, c.guid))
-  }
-  return result
-}
 import { useProjectStore, useCheckoutLockedBy, checkoutLockedTitle, isUntitledName } from './stores/project-store'
 import { usePreferencesStore } from './stores/preferences-store'
-import { useCodeColourPresets, nextCodeColour, codeColourPresetsFor } from './utils/code-colours'
+import { useCodeColourPresets, nextCodeColour } from './utils/code-colours'
 import { useWindowCornerPanels } from './utils/window-corner-panels'
 import { useMergeReviewStore } from './stores/merge-review-store'
-import { useDocumentStore, surveyEntityKey } from './stores/document-store'
+import { useDocumentStore } from './stores/document-store'
 import { useCodeStore } from './stores/code-store'
-import { useTagStore } from './stores/tag-store'
+import { useTagStore, tagsWithMembersIn } from './stores/tag-store'
 import { useQueryStore } from './stores/query-store'
-import { useUndoStore } from './stores/undo-store'
 import { useLogbookStore } from './stores/logbook-store'
 import { useMemoStore } from './stores/memo-store'
 import { useQuoteStore } from './stores/quote-store'
 import { flushViewPositions } from './stores/view-position-store'
 import { useRelationshipMapStore } from './stores/relationship-map-store'
-import { useSurveyViewStore } from './stores/survey-view-store'
-import { useAnalysisTabsStore } from './stores/analysis-tabs-store'
-import { isAnalysisTab, isMapTab, isQueryBuilderTab, isMergeTab, isNotebookTab, notebookGuidFromTabId, makeAnalysisTabId, makeMapTabId, makeQueryBuilderTabId, mapGuidFromTabId, parseAnalysisTabId, PREFERENCES_TAB_ID, MERGE_TAB_ID } from './utils/tab-ids'
+import { useAnalysisTabsStore, isToolKind } from './stores/analysis-tabs-store'
+import { isAnalysisTab, isMapTab, isQueryBuilderTab, isMergeTab, makeAnalysisTabId, makeMapTabId, makeQueryBuilderTabId, parseAnalysisTabId, PREFERENCES_TAB_ID, MERGE_TAB_ID, AI_REVIEW_TAB_ID } from './utils/tab-ids'
 import { requestPreferencesCategory } from './components/Preferences/PreferencesWindow'
-import type { PersistedTab, PersistedTabState, MissingBinary, CheckoutMarker, ImportState } from './models/types'
+import type { PersistedTabState, MissingBinary, CheckoutMarker, ImportState, SaveOutcome, OpenedProject } from './models/types'
 import { MissingBinariesBanner } from './components/MissingBinariesBanner'
+import { SaveFailedAlert } from './components/SaveFailedAlert'
+import { AlertPill } from './components/AlertDialog'
+import { NewerFormatAlert } from './components/NewerFormatAlert'
+import { NotKeptAlert, notKeptKinds } from './components/NotKeptAlert'
 import { CheckoutConflictDialog } from './components/CheckoutConflictDialog'
 import { StealBackDialog } from './components/StealBackDialog'
 import { NameGateOverlay } from './components/NameGateOverlay'
@@ -91,137 +81,49 @@ import { MemosPane } from './components/Memos/MemosPane'
 import { QuotesPane } from './components/Quotes/QuotesPane'
 import { AnalysisPopover } from './components/Toolbar/AnalysisPopover'
 import { StudioPopover } from './components/Toolbar/StudioPopover'
+import { useAiStore } from './stores/ai-store'
+import { startUndoAfresh } from './stores/undo-store'
+import { installAppListener } from './utils/ai/apps'
 import { HelpPopover, MANUAL_URL, SPONSOR_URL, HELP_ICONS } from './components/Toolbar/HelpPopover'
 import { PANE_ICONS } from './utils/pane-icons'
-import { memoPlacer, type MemoPlace } from './utils/memo-places'
-import { showMemoLocation } from './utils/show-memo'
 import { RibbonTabs, RibbonBody, useRibbon, scrollRoom, type RibbonButtonDef, type RibbonTabDef } from './components/Toolbar/Ribbon'
 import { TOOL_REGISTRY } from './utils/tool-registry'
 import { WindowControls } from './components/Toolbar/WindowControls'
-import type { Project, Query, CodeCondition, Code, TextSource, QDASet, LogbookInitData, AnalysisInitData, AnalysisToolType, PlainTextSelection, Memo, MemoEditInitData, MemosWindowData, SurveyCellScopeArgs } from './models/types'
+import type { LogbookInitData, AnalysisToolType, PlainTextSelection, Memo, MemoEditInitData, QueryBuilderTabConfig, ToolConfig } from './models/types'
 import { SyncStatusBadge } from './sync/SyncStatusBadge'
 import { AwarenessOverlay } from './components/Sync/AwarenessOverlay'
-import { buildSurveyEntityLabels } from './utils/survey/survey-labels'
 import { useTranslation } from 'react-i18next'
 import { t } from './i18n'
-import { isLetterKey } from './utils/keys'
+import { emptySaveAllowed, noteBulkReset, noteStateMatchesFile } from './stores/empty-save-guard'
+import { memosWindowData, sendCodebookData } from './app/other-windows'
+import { describeQuery } from './app/query-description'
+import { useCodebookMessages, useLogbookMessages, useMemoWindowMessages, useQueryBuilderMessages, useQueryResultsWindowMessages, useQueryResultsWindowUpdates, useAnalysisMessages } from './app/window-messages'
+import { useProjectShortcuts } from './app/keyboard-shortcuts'
+import { collectProject } from './app/project-file'
+import { codeAllResults } from './app/code-results'
+import { useLatest } from './utils/use-latest'
+import { errorMessage } from './utils/error-message'
+import type { RelationshipMapConfig } from './components/Analysis/RelationshipMap/types'
 
-/** Fold the survey-cell scope carried by an analysis cell-click into the
- *  documentFilter of the Query being generated, so it re-runs against the
- *  same subset the cell represented. Tag scope unions with any existing
- *  tagGuids; question/respondent scope is set directly. */
-function applySurveyScopeToFilter(
-  df: Query['documentFilter'],
-  scope?: SurveyCellScopeArgs
-): Query['documentFilter'] {
-  if (!scope) return df
-  const next: Query['documentFilter'] = { ...df }
-  if (scope.tagGuids?.length) {
-    next.tagGuids = Array.from(new Set([...(df.tagGuids ?? []), ...scope.tagGuids]))
-  }
-  if (scope.questionScope?.length) next.questionScope = scope.questionScope
-  if (scope.respondentScope?.length) next.respondentScope = scope.respondentScope
-  return next
+// AI apps on this computer (Claude Desktop…) reach the open project
+// through this window.
+queueMicrotask(installAppListener)
+
+/** A pane that can't be used with the current tab (faded): out of the
+ *  keyboard's and screen readers' reach too, not only the mouse's. */
+function inertIf(on: boolean): React.HTMLAttributes<HTMLDivElement> {
+  return (on ? { inert: '' } : {}) as React.HTMLAttributes<HTMLDivElement>
 }
 
-function describeCondition(cond: CodeCondition, findCode: (guid: string) => Code | undefined, depth?: number): string {
-  const d = depth ?? 0
-  const codeName = (guid: string) => findCode(guid)?.name ?? t('queryBuilder.code')
-  switch (cond.type) {
-    case 'code':
-      return cond.includeSubcodes ? t('queryDesc.inclSubcodes', { name: codeName(cond.codeGuid) }) : codeName(cond.codeGuid)
-    case 'text':
-      if (!cond.searchText) return t('queryBuilder.kind.text')
-      return cond.sentences ? t('queryDesc.sentencesWith', { text: cond.searchText }) : `"${cond.searchText}"`
-    case 'and':
-      return cond.conditions.map((c) => describeCondition(c, findCode, d + 1)).join(' AND ')
-    case 'or':
-      return cond.conditions.map((c) => describeCondition(c, findCode, d + 1)).join(' OR ')
-    case 'xor':
-      return cond.conditions.map((c) => describeCondition(c, findCode, d + 1)).join(' XOR ')
-    case 'not':
-      return t('queryDesc.not', { names: describeCondition(cond.condition, findCode, d + 1) })
-    case 'overlap':
-      return t('queryDesc.overlap', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    case 'inside':
-      return t('queryDesc.inside', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    case 'outside':
-      return t('queryDesc.outside', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    case 'before':
-      return t('queryDesc.before', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    case 'followedBy':
-      return t('queryDesc.followedBy', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    case 'sameSentence':
-      return t('queryDesc.sameSentence', { a: `(${describeCondition(cond.condition1, findCode, d + 1)})`, b: `(${describeCondition(cond.condition2, findCode, d + 1)})` })
-    default:
-      return t('queryDesc.query')
-  }
+/** What a save can come back with besides the saved path (see the
+ *  saveProject API): a checkout conflict, or the guard refusing it. */
+function isConflict(r: unknown): r is { conflict: true; marker: CheckoutMarker } {
+  return !!r && typeof r === 'object' && 'conflict' in r
+}
+function isGuardBlocked(r: unknown): r is { guardBlocked: true; message: string } {
+  return !!r && typeof r === 'object' && 'guardBlocked' in r
 }
 
-/** The saved queries a word search is limited to (see Query.within), or
- *  undefined when the word tool wasn't counting query results. */
-function withinQueries(queryGuids: string[] | undefined): Query[] | undefined {
-  if (!queryGuids) return undefined
-  const saved = useQueryStore.getState().savedQueries
-  return queryGuids.flatMap((g) => {
-    const q = saved.find((sq) => sq.guid === g)?.query
-    return q ? [q] : []
-  })
-}
-
-function describeQuery(
-  query: Query,
-  findCode: (guid: string) => Code | undefined,
-  sources: TextSource[],
-  tags: QDASet[]
-): string {
-  let name = describeCondition(query.codeCondition, findCode)
-  const df = query.documentFilter
-  const parts: string[] = []
-  // Name explicitly-picked documents only — not the full resolved source
-  // list. For a tag-based filter the sourceGuids are just the tags' output,
-  // so naming them duplicates the tags (and bloats the name). Use the
-  // selector graph's explicit `docs` nodes when present; older queries with
-  // no graph fall back to the resolved sourceGuids.
-  const docGuids = (df as { graph?: { nodes: { kind?: string; docGuids?: string[] }[] } }).graph
-    ? (df as { graph: { nodes: { kind?: string; docGuids?: string[] }[] } }).graph.nodes
-        .filter((n) => n?.kind === 'docs')
-        .flatMap((n) => n.docGuids ?? [])
-    : df.sourceGuids ?? []
-  if (docGuids.length > 0) {
-    const names = docGuids
-      .map((g) => sources.find((s) => s.guid === g)?.name)
-      .filter(Boolean) as string[]
-    if (names.length > 0) parts.push(names.length <= 2 ? names.join(', ') : t('queryDesc.docs', { count: names.length }))
-  }
-  if (df.tagGuids && df.tagGuids.length > 0) {
-    const tagNames = df.tagGuids
-      .map((g) => tags.find((tg) => tg.guid === g)?.name)
-      .filter(Boolean) as string[]
-    if (tagNames.length > 0) parts.push(tagNames.join(', '))
-  }
-  if (df.tagExcludeGuids && df.tagExcludeGuids.length > 0) {
-    const excludeNames = df.tagExcludeGuids
-      .map((g) => tags.find((tg) => tg.guid === g)?.name)
-      .filter(Boolean) as string[]
-    if (excludeNames.length > 0) parts.push(t('queryDesc.not', { names: excludeNames.join(', ') }))
-  }
-  if (df.questionScope?.length || df.respondentScope?.length) {
-    // Resolve respondent/question display names from the survey sources.
-    const labels = buildSurveyEntityLabels(sources)
-    if (df.questionScope?.length) {
-      const names = df.questionScope.map((r) => labels?.[r.sourceGuid]?.questions?.[r.id]).filter(Boolean) as string[]
-      parts.push(names.length > 0 && names.length <= 2 ? names.join(', ') : t('survey.questionCount', { count: df.questionScope.length }))
-    }
-    if (df.respondentScope?.length) {
-      const names = df.respondentScope.map((r) => labels?.[r.sourceGuid]?.respondents?.[r.id]).filter(Boolean) as string[]
-      parts.push(names.length > 0 && names.length <= 2 ? names.join(', ') : t('survey.respondentCount', { count: df.respondentScope.length }))
-    }
-  }
-  if (parts.length > 0) name += ' ' + t('queryDesc.in', { scope: parts.join(', ') })
-  if (query.within) name += ' ' + t('queryDesc.within', { count: query.within.length })
-  return name
-}
 
 /** Toolbar pill layout: groups a set of related buttons in a row. The
  *  rounded chip background/padding itself (macOS Mail-style) is CSS,
@@ -240,71 +142,14 @@ function ToolbarDivider(): JSX.Element {
   return <div style={{ width: 1, height: 16, background: 'var(--border-color)', margin: '0 4px', flexShrink: 0 }} />
 }
 
-/** Send the Codebook window the current codes and their coded-segment
- *  counts (counted as the Codes pane counts them), opening it if it
- *  isn't open. `renameGuid` asks it to start renaming that code. */
-function sendCodebookData(renameGuid?: string): void {
-  const codeCounts: Record<string, number> = {}
-  for (const source of useDocumentStore.getState().sources) {
-    for (const sel of source.selections) {
-      for (const coding of sel.codings) codeCounts[coding.codeGuid] = (codeCounts[coding.codeGuid] || 0) + 1
-    }
-  }
-  const initData: CodebookInitData = {
-    codes: useCodeStore.getState().codes,
-    codeCounts,
-    renameGuid,
-    theme: document.documentElement.getAttribute('data-theme') || ''
-  }
-  window.api.openCodebookWindow(initData)
-}
-
-/** Who has the project checked out, when it isn't this user: the same
- *  test as useCheckoutLockedBy, outside a component. */
-function checkoutLockedByNow(): string | null {
-  const marker = useProjectStore.getState().checkoutMarker
-  if (!marker) return null
-  return marker.userName !== usePreferencesStore.getState().userName.trim() ? marker.userName : null
-}
-
-/** What the Memos window shows: every memo, where each is attached, and
- *  whether edits are locked by someone else's checkout. */
-function memosWindowData(): MemosWindowData {
-  const memos = useMemoStore.getState().memos
-  const place = memoPlacer({
-    sources: useDocumentStore.getState().sources,
-    contents: useDocumentStore.getState().sourceContents,
-    savedQueries: useQueryStore.getState().savedQueries,
-    savedAnalyses: useProjectStore.getState().savedAnalyses ?? []
-  })
-  const places: Record<string, MemoPlace> = {}
-  for (const m of memos) places[m.guid] = place(m)
-  return { memos, places, lockedBy: checkoutLockedByNow(), theme: document.documentElement.getAttribute('data-theme') || '' }
-}
-
-/** Removes a memo, and its boxes on any relationship map. */
-function deleteMemoEverywhere(guid: string): void {
-  useMemoStore.getState().removeMemo(guid)
-  const rmStore = useRelationshipMapStore.getState()
-  for (const m of Object.values(rmStore.maps)) {
-    const nextElements = m.elements.filter((el) => !(el.kind === 'memo' && el.entityGuid === guid))
-    if (nextElements.length !== m.elements.length) rmStore.setElements(m.guid, nextElements)
-  }
-}
-
-/** Opens a memo in its own edit window; `isNew` for a draft that is only
- *  created when saved. */
-function openMemoEditor(memo: Memo, isNew = false): void {
-  const initData: MemoEditInitData = {
-    memo,
-    theme: document.documentElement.getAttribute('data-theme') || '',
-    ...(isNew ? { isNew: true } : {})
-  }
-  window.api.openMemoEditWindow(initData)
-}
+/** How often a failing save is retried. */
+const SAVE_RETRY_MS = 20_000
 
 function App() {
   const { t } = useTranslation()
+  // For listeners registered once (see useLatest): `t` changes with the
+  // language, and re-registering could miss a message.
+  const latestT = useLatest(t)
   const [showNewCodeDialog, setShowNewCodeDialog] = useState(false)
   const [pendingCodeAllNewCode, setPendingCodeAllNewCode] = useState(false)
   const [showManageDocTags, setShowManageDocTags] = useState(false)
@@ -353,19 +198,22 @@ function App() {
             folderGuid
           }
         ])
-      } catch (err: any) {
-        window.alert(t('app.parseFailed', { name: suggestedName, error: err?.message || String(err) }))
+      } catch (err) {
+        void window.api.showMessage(t('app.parseFailed', { name: suggestedName, error: errorMessage(err) }), 'error')
       }
     },
-    []
+    [t]
   )
   const [showProjectDetails, setShowProjectDetails] = useState(false)
   const [showZoteroImport, setShowZoteroImport] = useState(false)
   const [showLicenceDialog, setShowLicenceDialog] = useState(false)
+  const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [loadProgress, setLoadProgress] = useState<{ stage: string; current: number; total: number } | null>(null)
   // Documents whose binary content is missing from the just-opened .qdpx —
   // drives the re-import banner so the user can repair the project.
   const [missingBinaries, setMissingBinaries] = useState<MissingBinary[]>([])
+  // What the project just opened holds that Magnolia can't keep.
+  const [notKept, setNotKept] = useState<OpenedProject['notKept'] | null>(null)
   // Someone else's checkout marker found on a just-opened project, hit by a
   // first-edit auto-checkout attempt that lost the race, or clicked into
   // from any mutating control app-wide — see project-store.ts's
@@ -381,6 +229,19 @@ function App() {
   // local edits behind it, so its resolution path (Merge, not reload) is
   // different — see StealBackDialog.
   const [stealBackConflict, setStealBackConflict] = useState<CheckoutMarker | null>(null)
+  // Why saving the project last failed, while it keeps failing (shown by
+  // SaveFailedAlert; cleared by the next save that works).
+  const [saveFailure, setSaveFailure] = useState<string | null>(null)
+  // Each alert opens when its situation starts; closed, its pill in the
+  // toolbar's corner stays until the situation ends, and reopens it.
+  const [saveFailureOpen, setSaveFailureOpen] = useState(false)
+  const [notKeptOpen, setNotKeptOpen] = useState(false)
+  const hadSaveFailure = useRef(false)
+  useEffect(() => {
+    if (saveFailure && !hadSaveFailure.current) setSaveFailureOpen(true)
+    if (!saveFailure) setSaveFailureOpen(false)
+    hadSaveFailure.current = !!saveFailure
+  }, [saveFailure])
 
   useEffect(() => {
     return window.api.onProjectLoadProgress((p) => setLoadProgress(p))
@@ -546,7 +407,6 @@ function App() {
   // component below reads independently rather than threading this value
   // through props.
   const checkoutLockedBy = useCheckoutLockedBy()
-  const checkoutLocked = !!checkoutLockedBy
   const logbookStore = useLogbookStore()
   const memoStore = useMemoStore()
 
@@ -562,7 +422,7 @@ function App() {
 
   const openMemos = useCallback(() => window.api.openMemosWindow(memosWindowData()), [])
 
-  const openAnalysis = useCallback((toolType: AnalysisToolType, config?: any) => {
+  const openAnalysis = useCallback((toolType: AnalysisToolType, config?: ToolConfig) => {
     // Relationship Maps open as a tab in the Document Viewer instead of a
     // separate window. The user pops it out from there if they want it
     // floating.
@@ -582,26 +442,27 @@ function App() {
     const counter = ats.nextCounter(toolType)
     const title = `${analysisToolTitle(toolType) ?? t('tabs.analysis')} (${counter})`
     ats.add(tabId, {
-      toolType: toolType as any,
+      toolType,
       title,
       config,
       poppedOut: false
     })
     ds.openToolTab(tabId)
-  }, [])
+  }, [t])
 
-  const openSavedAnalysis = useCallback((toolType: AnalysisToolType, savedConfig: any) => {
+  const openSavedAnalysis = useCallback((toolType: AnalysisToolType, savedConfig: ToolConfig & { guid?: string; name?: string }) => {
     // Saved relationship maps open as a tab.
     if (toolType === 'relationship-map') {
       const guid = savedConfig?.guid
       const name = savedConfig?.name ?? t('app.relationshipMap')
       if (guid) {
         const rmStore = useRelationshipMapStore.getState()
+        const map = savedConfig as Partial<RelationshipMapConfig>
         rmStore.loadSavedMap(guid, name, {
-          elements: savedConfig.elements ?? [],
-          freeTexts: savedConfig.freeTexts ?? [],
-          connections: savedConfig.connections ?? [],
-          pan: savedConfig.pan ?? { x: 0, y: 0 }
+          elements: map.elements ?? [],
+          freeTexts: map.freeTexts ?? [],
+          connections: map.connections ?? [],
+          pan: map.pan ?? { x: 0, y: 0 }
         })
         useDocumentStore.getState().openToolTab(makeMapTabId(guid))
       }
@@ -627,14 +488,14 @@ function App() {
     // project save → reload.
     const tabId = makeAnalysisTabId(toolType, savedGuid)
     ats.add(tabId, {
-      toolType: toolType as any,
+      toolType,
       savedAnalysisGuid: savedGuid,
       title: savedConfig?.name ?? t('tabs.analysis'),
       config: savedConfig,
       poppedOut: false
     })
     ds.openToolTab(tabId)
-  }, [])
+  }, [t])
 
   const popOutQueryResults = useCallback(() => {
     const qs = useQueryStore.getState()
@@ -655,7 +516,7 @@ function App() {
     // Build source selections map for showing other codes in results
     const docStore = useDocumentStore.getState()
     const cdStore = useCodeStore.getState()
-    const sourceSelections: Record<string, any[]> = {}
+    const sourceSelections: Record<string, PlainTextSelection[]> = {}
     const pdfFilePaths: Record<string, string> = {}
     const pdfPageOffsets: Record<string, number[]> = {}
     const videoFilePaths: Record<string, string> = {}
@@ -663,14 +524,14 @@ function App() {
     const surveysByGuid: Record<string, SurveyData> = {}
     for (const src of docStore.sources) {
       if (src.selections.length > 0) sourceSelections[src.guid] = src.selections
-      const fp = (src as any).formatData?.pdfFilePath ?? (src as any).formatData?.imageFilePath
+      const fp = src.formatData?.pdfFilePath ?? src.formatData?.imageFilePath
       if (fp) pdfFilePaths[src.guid] = fp
-      const po = (src as any).formatData?.pdfPageOffsets
+      const po = src.formatData?.pdfPageOffsets
       if (po?.length) pdfPageOffsets[src.guid] = po
-      const vp = (src as any).formatData?.videoFilePath
+      const vp = src.formatData?.videoFilePath
       if (vp) {
         videoFilePaths[src.guid] = vp
-        videoMimeTypes[src.guid] = (src as any).formatData?.mimeType || 'video/mp4'
+        videoMimeTypes[src.guid] = src.formatData?.mimeType || 'video/mp4'
       }
       if (src.sourceType === 'survey') {
         const survey = (src.formatData as SurveyFormatData | undefined)?.survey
@@ -712,70 +573,6 @@ function App() {
     })
   }, [projectStore.filePath, popOutQueryResults])
 
-  const collectProject = useCallback((): Project => {
-    const ats = useAnalysisTabsStore.getState()
-    const ds = useDocumentStore.getState()
-    const persistedTabs: PersistedTab[] = ds.openTabs.map((id): PersistedTab => {
-      if (isMapTab(id)) {
-        return { id, kind: 'map', mapGuid: mapGuidFromTabId(id) ?? '' }
-      }
-      if (isAnalysisTab(id)) {
-        const parsed = parseAnalysisTabId(id)
-        const inst = ats.instances[id]
-        return {
-          id,
-          kind: 'analysis',
-          toolType: parsed?.toolType ?? inst?.toolType ?? '',
-          title: inst?.title ?? '',
-          savedAnalysisGuid: inst?.savedAnalysisGuid,
-          // Only persist adhocConfig for unsaved tabs — saved-analysis-backed
-          // tabs read their config from project.savedAnalyses on rehydrate.
-          adhocConfig: inst?.savedAnalysisGuid ? undefined : inst?.config
-        }
-      }
-      if (isQueryBuilderTab(id)) {
-        const inst = ats.instances[id]
-        return {
-          id,
-          kind: 'query-builder',
-          title: inst?.title ?? '',
-          adhocConfig: inst?.config
-        }
-      }
-      if (isNotebookTab(id)) {
-        return { id, kind: 'notebook', folderGuid: notebookGuidFromTabId(id) ?? '' }
-      }
-      return { id, kind: 'document' }
-    })
-    const tabState: PersistedTabState = {
-      openTabs: persistedTabs,
-      activeTabId: ds.viewedDocumentGuid,
-      perToolCounters: ats.perToolCounters
-    }
-    return {
-      name: projectStore.name,
-      origin: projectStore.origin,
-      description: projectStore.description,
-      creatingUserGUID: projectStore.creatingUserGUID,
-      creationDateTime: projectStore.creationDateTime,
-      modifyingUserGUID: projectStore.modifyingUserGUID,
-      modifiedDateTime: projectStore.modifiedDateTime,
-      users: projectStore.users,
-      codes: codeStore.codes,
-      sources: documentStore.sources,
-      sets: tagStore.tags,
-      notes: [],
-      tagCategories: tagStore.categories,
-      savedQueries: queryStore.savedQueries,
-      logbookEntries: logbookStore.entries,
-      memos: memoStore.memos,
-      quotes: useQuoteStore.getState().quotes,
-      savedAnalyses: projectStore.savedAnalyses,
-      folders: documentStore.folders,
-      sourceFolder: documentStore.sourceFolder,
-      tabState
-    }
-  }, [projectStore, documentStore, codeStore, tagStore, queryStore, logbookStore, memoStore])
 
   // Suppress the post-load auto-save burst: declared here so every load
   // path (dialog open, recent-project, drag-drop, etc) can set it. The
@@ -837,8 +634,11 @@ function App() {
         continue
       }
       if (t.kind === 'analysis') {
+        // A tool this version doesn't have (a file from elsewhere, or a
+        // tool since renamed) can't be reopened.
+        if (!isToolKind(t.toolType)) continue
         const inst: import('./stores/analysis-tabs-store').AnalysisTabInstance = {
-          toolType: t.toolType as any,
+          toolType: t.toolType,
           savedAnalysisGuid: t.savedAnalysisGuid,
           title: t.title,
           config: t.adhocConfig,
@@ -869,34 +669,17 @@ function App() {
   }, [])
 
   const handleNewProject = useCallback(async () => {
-    // Prompt for the file location before touching any in-memory state.
-    // If the user cancels, the current project is left exactly as-is.
-    // The main process writes an empty .qdpx at the chosen path so the
-    // file exists on disk from the moment the user starts working.
+    // Save the outgoing project first (asking before going on if that
+    // fails), then prompt for the new file's location. If the user
+    // cancels, the current project is left as it is, just saved. The
+    // main process writes an empty .qdpx at the chosen path so the file
+    // exists on disk from the moment the user starts working.
+    if (!(await saveBeforeSwitchingRef.current())) return
     const created = await window.api.createNewProjectFile()
     if (!created) return
     const { filePath, projectName } = created
-    // Hidden flush of the outgoing project before we tear down its state.
-    // Skipped if there's nothing to save or if the user happened to pick
-    // the same path (in which case the empty file we just wrote IS the
-    // outgoing project — nothing to preserve).
-    const outgoingPath = projectStore.filePath
-    if (projectStore.isDirty && outgoingPath && outgoingPath !== filePath) {
-      try {
-        const result = await window.api.saveProject({
-          project: collectProject(),
-          sourceContents: documentStore.sourceContents,
-          filePath: outgoingPath,
-          userName: usePreferencesStore.getState().userName.trim() || undefined
-        })
-        if (result && typeof result === 'object' && (result as any).conflict) {
-          console.warn('[pre-new-project flush] save refused — locked by', (result as any).marker?.userName)
-        }
-      } catch (err) {
-        console.error('Pre-new-project flush failed:', err)
-      }
-    }
     cancelPendingAutoSave()
+    setNotKept(null)
     documentStore.clearAll()
     codeStore.clearAll()
     tagStore.clearAll()
@@ -906,6 +689,7 @@ function App() {
     useQuoteStore.getState().clearAll()
     useRelationshipMapStore.getState().clearAll()
     useAnalysisTabsStore.getState().clearAll()
+    useAiStore.getState().clearAll()
     const userGuid = generateGuid()
     projectStore.loadProject({
       name: projectName,
@@ -916,20 +700,23 @@ function App() {
       filePath,
       savedAnalyses: []
     })
+    // The new file is empty, and so is the project now.
+    noteStateMatchesFile()
+    startUndoAfresh()
     window.api.trackRecentProject(projectName, filePath)
-  }, [projectStore, documentStore, codeStore, tagStore, queryStore, logbookStore, memoStore, collectProject, cancelPendingAutoSave])
+  }, [projectStore, documentStore, codeStore, tagStore, queryStore, logbookStore, memoStore, cancelPendingAutoSave])
 
   // Apply the checkout marker an open just returned, and surface the
   // conflict dialog if someone else currently holds it. Reading/browsing
   // is never blocked, but this dialog is the first chance to Take Over,
   // Work on a Copy, or just continue read-only — mutating controls stay
   // gated (see useCheckoutLockedBy) until one of those is resolved.
-  const applyCheckoutInfo = useCallback((data: any) => {
-    const marker: CheckoutMarker | null = data?.checkoutInfo ?? null
+  const applyCheckoutInfo = useCallback((data: { checkoutInfo: CheckoutMarker | null }) => {
+    const marker = data.checkoutInfo
     useProjectStore.getState().setCheckoutMarker(marker)
     const myName = usePreferencesStore.getState().userName.trim()
     if (marker && marker.userName !== myName) setCheckoutConflict(marker)
-  }, [])
+  }, [setCheckoutConflict])
 
   const handleOpenProject = useCallback(async () => {
     // Show the native file picker FIRST, before flipping any loading
@@ -940,7 +727,9 @@ function App() {
     // opened.
     const filePath = await window.api.pickProjectFile()
     if (!filePath) return
+    if (!(await saveBeforeSwitchingRef.current())) return
     loadInProgressRef.current = true
+    noteBulkReset()
     cancelPendingAutoSave()
     setLoadProgress({ stage: t('app.opening'), current: 0, total: 0 })
     try {
@@ -972,17 +761,20 @@ function App() {
               creationDateTime: project.creationDateTime,
               modifyingUserGUID: project.modifyingUserGUID,
               modifiedDateTime: project.modifiedDateTime,
-              filePath: (data as any).filePath,
+              filePath: data.filePath,
               savedAnalyses: project.savedAnalyses
             })
         },
         { label: t('app.step.documents'), run: () => documentStore.setSources(project.sources, sourceContents) },
-        { label: t('app.step.folders'), run: () => documentStore.setFolders((project as any).folders ?? [], (project as any).sourceFolder ?? {}) },
+        { label: t('app.step.folders'), run: () => documentStore.setFolders(project.folders ?? [], project.sourceFolder ?? {}) },
         { label: t('app.step.codes'), run: () => codeStore.setCodes(project.codes) },
         {
           label: t('app.step.tags'),
           run: () => {
-            tagStore.setTags(project.sets)
+            // A file from before documents were taken off their tags when
+            // removed may still list them.
+            const sourceGuids = new Set(project.sources.map((s) => s.guid))
+            tagStore.setTags(tagsWithMembersIn(project.sets, (guid) => sourceGuids.has(guid)))
             tagStore.setCategories(project.tagCategories ?? [])
           }
         },
@@ -994,11 +786,12 @@ function App() {
           }
         },
         { label: t('app.step.logbook'), run: () => logbookStore.setEntries(project.logbookEntries ?? []) },
+        { label: t('app.step.ai'), run: () => useAiStore.getState().setProjectAi(project.ai) },
         { label: t('app.step.memos'), run: () => memoStore.setMemos(project.memos ?? []) },
         { label: t('app.step.quotes'), run: () => useQuoteStore.getState().setQuotes(project.quotes ?? []) },
         // Tabs runs LAST so it can validate ids against every store
         // populated above (sources, savedAnalyses, etc.).
-        { label: t('app.step.tabs'), run: () => restoreTabState((project as any).tabState) }
+        { label: t('app.step.tabs'), run: () => restoreTabState(project.tabState) }
       ]
       for (let i = 0; i < steps.length; i++) {
         setLoadProgress({ stage: t('app.populating', { what: steps[i].label }), current: i + 1, total: steps.length })
@@ -1014,42 +807,21 @@ function App() {
       // write is what got interrupted and truncated the project. Genuine
       // edits after this re-dirty it normally.
       useProjectStore.getState().markClean()
-      setMissingBinaries((data as any).missingBinaries ?? [])
+      noteStateMatchesFile()
+      startUndoAfresh()
+      setMissingBinaries(data.missingBinaries ?? [])
+      useProjectStore.getState().setNewerFormat(data.newerFormat?.savedBy ?? null)
+      setNotKept(data.notKept ?? null)
+      setNotKeptOpen(notKeptKinds(data.notKept ?? null).length > 0)
       applyCheckoutInfo(data)
-      if ((data as any).filePath) {
-        window.api.trackRecentProject(project.name, (data as any).filePath)
+      if (data.filePath) {
+        window.api.trackRecentProject(project.name, data.filePath)
       }
     } finally {
       setLoadProgress(null)
       liftLoadSuppression()
     }
-  }, [projectStore, documentStore, codeStore, tagStore, queryStore, logbookStore, memoStore, cancelPendingAutoSave, liftLoadSuppression, restoreTabState, applyCheckoutInfo])
-
-  // Returns true if the project payload has no user-authored content at
-  // all. Used by the save guard to refuse overwriting a real project file
-  // with a wiped-state payload (e.g. after an HMR store reset).
-  const isProjectPayloadEmpty = useCallback((p: Project): boolean => {
-    return (
-      !p.sources?.length &&
-      !p.codes?.length &&
-      !p.sets?.length &&
-      !(p.savedQueries?.length) &&
-      !(p.memos?.length) &&
-      !(p.quotes?.length) &&
-      !(p.savedAnalyses?.length)
-    )
-  }, [])
-
-  // Ref tracking the most recent time we saw the project populated. Used
-  // to decide whether "stores look empty" is suspicious. If we ever had
-  // data in this session, treat empty-stores-at-save as a bug.
-  const everHadDataRef = useRef(false)
-  useEffect(() => {
-    // Latches: once true it never resets, so stop rebuilding the whole
-    // project payload (collectProject changes on every store update).
-    if (everHadDataRef.current) return
-    if (!isProjectPayloadEmpty(collectProject())) everHadDataRef.current = true
-  }, [collectProject, isProjectPayloadEmpty])
+  }, [cancelPendingAutoSave, t, documentStore, applyCheckoutInfo, projectStore, codeStore, tagStore, queryStore, logbookStore, memoStore, restoreTabState, liftLoadSuppression])
 
   // Set by the auto-checkout-on-first-edit effect (further down) for the
   // duration of its own checkOutProject call, cleared when it resolves.
@@ -1058,7 +830,7 @@ function App() {
   // that sets it) so it's in scope above handleSaveProject's definition.
   const pendingAutoCheckOutRef = useRef<Promise<void> | null>(null)
 
-  const handleSaveProject = useCallback(async () => {
+  const handleSaveProject = useCallback(async (opts: { quiet?: boolean } = {}): Promise<SaveOutcome> => {
     // A save can fire from multiple independent triggers for the exact
     // same edit — the debounced autosave timer, or a manual Cmd+S the
     // user happens to hit right after editing — and neither one waits on
@@ -1084,7 +856,13 @@ function App() {
     // partial-empty payload that the all-empty guards below don't catch.
     if (loadInProgressRef.current) {
       console.warn('[save-project guard] skipping save during project load')
-      return
+      return { ok: true }
+    }
+    // Saved by a newer Magnolia: read-only (NewerFormatAlert says why).
+    const newerFormat = useProjectStore.getState().newerFormat
+    if (newerFormat) {
+      useProjectStore.setState({ newerFormatNotice: true })
+      return { ok: false, error: t('newerFormat.cantSave', { savedBy: newerFormat }) }
     }
     // Captured before the save, not read again after: a brand-new
     // project has no filePath yet, so auto-checkout's clean→dirty trigger
@@ -1101,20 +879,24 @@ function App() {
     // Renderer-side safety guard: refuse to overwrite an existing file on
     // disk with an all-empty payload when we've previously seen data in
     // this session. The main process has a last-resort guard too.
-    if (isProjectPayloadEmpty(project) && projectStore.filePath && everHadDataRef.current) {
-      console.warn(
-        '[save-project guard] refusing to save an empty project over',
-        projectStore.filePath
-      )
-      return
+    let result: unknown
+    try {
+      result = await window.api.saveProject({
+        project,
+        sourceContents: documentStore.sourceContents,
+        filePath: projectStore.filePath ?? undefined,
+        userName: usePreferencesStore.getState().userName.trim() || undefined,
+        allowEmpty: emptySaveAllowed()
+      })
+    } catch (err) {
+      // Most saves are autosaves nobody waits on: without this the failure
+      // went only to the console, and changes went unsaved unnoticed.
+      const error = errorMessage(err)
+      console.error('[save-project] failed:', err)
+      setSaveFailure(error)
+      return { ok: false, error }
     }
-    const result = await window.api.saveProject({
-      project,
-      sourceContents: documentStore.sourceContents,
-      filePath: projectStore.filePath ?? undefined,
-      userName: usePreferencesStore.getState().userName.trim() || undefined
-    })
-    if (result && typeof result === 'object' && (result as any).conflict) {
+    if (isConflict(result)) {
       // Someone else now holds the lock — refused rather than blindly
       // overwriting their already-saved changes. Route to Steal Back
       // (Merge) or Work on a Copy instead of losing either side's edits.
@@ -1126,15 +908,20 @@ function App() {
       // user dismisses the dialog without resolving it (dismissing only
       // clears stealBackConflict, same as CheckoutConflictDialog's Cancel
       // — the lock itself, and thus the alert, is unaffected either way).
-      useProjectStore.getState().setCheckoutMarker((result as any).marker)
-      setStealBackConflict((result as any).marker)
-      return
+      useProjectStore.getState().setCheckoutMarker(result.marker)
+      // A quiet save (before opening another project) asks about this
+      // itself, rather than offering Steal Back for a project being left.
+      if (!opts.quiet) setStealBackConflict(result.marker)
+      return { ok: false, lockedBy: result.marker?.userName || '?' }
     }
-    if (result && typeof result === 'object' && (result as any).guardBlocked) {
-      console.warn('[save-project guard]', (result as any).message)
-      return
+    if (isGuardBlocked(result)) {
+      console.warn('[save-project guard]', result.message)
+      setSaveFailure(String(result.message))
+      return { ok: false, error: String(result.message) }
     }
     if (typeof result === 'string') {
+      setSaveFailure(null)
+      noteStateMatchesFile()
       projectStore.setFilePath(result)
       projectStore.markClean()
       // Freshly-imported binaries are now embedded in the .qdpx: graduate their
@@ -1154,20 +941,65 @@ function App() {
         }
       }
     }
-  }, [collectProject, documentStore, projectStore, isProjectPayloadEmpty])
+    return { ok: true }
+  }, [documentStore, projectStore, t])
 
-  const handleSaveProjectAs = useCallback(async () => {
+  // Before another project replaces this one: save it, rather than drop
+  // whatever the autosave hadn't written yet (an import, a code just
+  // applied). If that fails, ask before leaving; false means stay.
+  const saveBeforeSwitching = useCallback(async (): Promise<boolean> => {
+    cancelPendingAutoSave()
+    const ps = useProjectStore.getState()
+    if (!ps.isDirty || !ps.filePath) return true
+    let outcome: SaveOutcome
+    try {
+      outcome = await handleSaveProject({ quiet: true })
+    } catch (err) {
+      outcome = { ok: false, error: errorMessage(err) }
+    }
+    if (outcome.ok) return true
+    return window.api.confirmLosingChanges(ps.name, { error: outcome.error, lockedBy: outcome.lockedBy })
+  }, [cancelPendingAutoSave, handleSaveProject])
+  const saveBeforeSwitchingRef = useRef(saveBeforeSwitching)
+  useEffect(() => { saveBeforeSwitchingRef.current = saveBeforeSwitching }, [saveBeforeSwitching])
+
+  // While saving fails, try again every so often: the autosave only fires
+  // when the project goes from saved to changed, which it doesn't while
+  // it stays unsaved, so nothing else would retry.
+  useEffect(() => {
+    if (!saveFailure) return
+    const timer = setInterval(() => {
+      const ps = useProjectStore.getState()
+      if (ps.isDirty && ps.filePath && !loadInProgressRef.current) void saveProjectRef.current()
+    }, SAVE_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [saveFailure])
+  // A failure belongs to the project it happened in.
+  useEffect(() => { setSaveFailure(null) }, [projectStore.filePath])
+
+  /** Whether the project was saved (not cancelled or refused). */
+  const handleSaveProjectAs = useCallback(async (): Promise<boolean> => {
+    const newerFormat = useProjectStore.getState().newerFormat
+    if (newerFormat) {
+      await window.api.showMessage(t('newerFormat.cantSave', { savedBy: newerFormat }), 'info')
+      return false
+    }
     const project = collectProject()
     const result = await window.api.saveProjectAs({
       project,
       sourceContents: documentStore.sourceContents,
-      currentFilePath: projectStore.filePath ?? undefined
+      currentFilePath: projectStore.filePath ?? undefined,
+      allowEmpty: emptySaveAllowed()
     })
-    if (result && typeof result === 'object' && (result as any).guardBlocked) {
-      console.warn('[save-project-as guard]', (result as any).message)
-      return
+    if (isGuardBlocked(result)) {
+      // Refused (see the writer's guards): say why, rather than nothing.
+      console.warn('[save-project-as guard]', result.message)
+      await window.api.showMessage(String(result.message), 'warning')
+      return false
     }
     if (typeof result === 'string') {
+      setSaveFailure(null)
+      noteStateMatchesFile()
       projectStore.setFilePath(result)
       projectStore.markClean()
       documentStore.promoteImportedBinariesToArchive()
@@ -1192,8 +1024,10 @@ function App() {
           console.error('[save-as check-out] failed:', err)
         }
       }
+      return true
     }
-  }, [collectProject, documentStore, projectStore])
+    return false
+  }, [documentStore, projectStore, t])
 
   // "Check Out Anyway" from the checkout-conflict dialog shown right after
   // opening a project someone else already holds (see applyCheckoutInfo).
@@ -1255,15 +1089,17 @@ function App() {
       project,
       sourceContents: documentStore.sourceContents,
       currentFilePath: filePath,
-      userName: usePreferencesStore.getState().userName.trim()
+      userName: usePreferencesStore.getState().userName.trim(),
+      allowEmpty: emptySaveAllowed()
     })
-    if (result && typeof result === 'object' && (result as any).guardBlocked) {
-      console.warn('[create-project-copy guard]', (result as any).message)
+    if (isGuardBlocked(result)) {
+      console.warn('[create-project-copy guard]', result.message)
       dismissCheckoutConflict()
       setStealBackConflict(null)
       return
     }
     if (typeof result === 'string') {
+      noteStateMatchesFile()
       projectStore.setFilePath(result)
       // create-project-copy writes the copy with dropLock — it's never
       // stamped with a lock, unlike a normal Save As — but the marker on
@@ -1284,7 +1120,7 @@ function App() {
     // comes next (e.g. Merge, from handleStealBack) with no way to dismiss it.
     dismissCheckoutConflict()
     setStealBackConflict(null)
-  }, [collectProject, documentStore, projectStore, dismissCheckoutConflict])
+  }, [documentStore, projectStore, dismissCheckoutConflict])
 
   // "Steal Back" from StealBackDialog: a save was refused because someone
   // else now holds the lock. Re-take it (steal — this IS the deliberate
@@ -1388,6 +1224,8 @@ function App() {
       return
     }
     if (autoCheckOutAttempted.current) return
+    // Nothing of a read-only project is saved, so it isn't claimed either.
+    if (projectStore.newerFormat) return
     const filePath = projectStore.filePath
     const myName = usePreferencesStore.getState().userName.trim()
     if (!filePath || !myName) return
@@ -1409,7 +1247,7 @@ function App() {
         if (pendingAutoCheckOutRef.current === claim) pendingAutoCheckOutRef.current = null
       })
     pendingAutoCheckOutRef.current = claim
-  }, [projectStore.isDirty, projectStore.filePath, projectStore.checkoutMarker])
+  }, [projectStore.isDirty, projectStore.filePath, projectStore.checkoutMarker, projectStore.newerFormat, setCheckoutConflict])
 
   // Keep the main process told which .qdpx is open, so it can regenerate
   // any media temp file the OS reaps mid-session straight from the archive
@@ -1452,15 +1290,15 @@ function App() {
     let addedDirect = false
     for (const f of files) {
       // Files that couldn't be read are listed in the import dialog.
-      if ((f as any).error) continue
-      const ext = (f as any).extension || f.name.split('.').pop()?.toLowerCase() || ''
+      if (f.error !== undefined) continue
+      const ext = f.extension || f.name.split('.').pop()?.toLowerCase() || ''
       if (ext === 'csv' || ext === 'xlsx') {
         const suggestedName = f.name.replace(/\.(csv|xlsx)$/i, '')
         queueSurveyImport(f.content, suggestedName)
         continue
       }
       const sourceType = sourceTypeFromExtension(ext)
-      const formatting = (f as any).formatting
+      const formatting = f.formatting
       documentStore.addSource(f.name, f.content, sourceType !== 'text' ? sourceType : undefined, formatting)
       addedDirect = true
     }
@@ -1502,8 +1340,8 @@ function App() {
     let addedDirect = false
     for (const file of fileArray) {
       // Files that couldn't be read are listed in the import dialog.
-      if ((file as any).error) continue
-      const ext = (file as any).extension || file.name.split('.').pop()?.toLowerCase() || ''
+      if (file.error !== undefined) continue
+      const ext = file.extension || file.name.split('.').pop()?.toLowerCase() || ''
       // CSV / XLSX → defer to the survey-import preview dialog
       // (queueSurveyImport handles parse errors itself). XLSX files
       // are converted to CSV text in the main process so the same
@@ -1514,7 +1352,7 @@ function App() {
         continue
       }
       const sourceType = sourceTypeFromExtension(ext)
-      const formatting = (file as any).formatting
+      const formatting = file.formatting
       documentStore.addSource(file.name, file.content, sourceType !== 'text' ? sourceType : undefined, formatting)
       addedDirect = true
     }
@@ -1550,7 +1388,7 @@ function App() {
     }
     if (editCurrentQuery) {
       const existing = Object.entries(ats.instances).find(
-        ([, inst]) => inst.toolType === 'query-builder' && inst.config?.editCurrentQuery === true
+        ([, inst]) => inst.toolType === 'query-builder' && (inst.config as QueryBuilderTabConfig | undefined)?.editCurrentQuery === true
       )?.[0]
       if (existing && ds.openTabs.includes(existing)) {
         ds.openToolTab(existing)
@@ -1567,7 +1405,7 @@ function App() {
       poppedOut: false
     })
     ds.openToolTab(tabId)
-  }, [queryStore])
+  }, [queryStore.savedQueries, t])
 
   const handleNewCode = useCallback(() => {
     if (checkoutLockedBy) { setCheckoutConflict(); return }
@@ -1664,17 +1502,7 @@ function App() {
     // If this was triggered from "Code All > New Code", apply to all results
     if (pendingCodeAllNewCode && guid) {
       setPendingCodeAllNewCode(false)
-      const qs = useQueryStore.getState()
-      const ds = useDocumentStore.getState()
-      for (const r of qs.results) {
-        const isRealSelection = !r.selectionGuid.startsWith('text-match-')
-        if (isRealSelection) {
-          ds.addCodingToSelection(r.sourceGuid, r.selectionGuid, guid)
-        } else {
-          const selGuid = ds.addSelection(r.sourceGuid, r.startPosition, r.endPosition, r.matchedText)
-          ds.addCodingToSelection(r.sourceGuid, selGuid, guid)
-        }
-      }
+      codeAllResults(guid)
       return
     }
 
@@ -1703,6 +1531,19 @@ function App() {
             ? ps.selectedText.slice(0, 57) + '...'
             : ps.selectedText
           const selGuid = ds.addSelection(ps.sourceGuid, ps.startCp, ps.endCp, truncatedName)
+          ds.addCodingToSelection(ps.sourceGuid, selGuid, guid)
+        }
+      } else if (ps?.kind === 'time') {
+        // A stretch of a video marked with the keyboard (I and O).
+        const ds = useDocumentStore.getState()
+        const src = ds.sources.find((s) => s.guid === ps.sourceGuid)
+        const existingSel = src?.selections.find(
+          (s) => s.timeRange && s.timeRange.startTime === ps.startTime && s.timeRange.endTime === ps.endTime
+        )
+        if (existingSel) {
+          if (!existingSel.codings.some((c) => c.codeGuid === guid)) ds.addCodingToSelection(ps.sourceGuid, existingSel.guid, guid)
+        } else {
+          const selGuid = ds.addTimeRangeSelection(ps.sourceGuid, ps.startTime, ps.endTime)
           ds.addCodingToSelection(ps.sourceGuid, selGuid, guid)
         }
       } else if (ps?.kind === 'survey-cell') {
@@ -1768,11 +1609,15 @@ function App() {
         }
       }
     }
-  }, [codeStore, pendingCodeAllNewCode])
+  }, [codeStore, pendingCodeAllNewCode, t])
 
-  // Handle actions from the native application menu
+  // Handle actions from the native application menu. The listener is
+  // registered once and calls the latest handler through a ref:
+  // re-registering whenever a handler changed (which is on every edit)
+  // left moments with no listener, in which a menu choice was lost.
+  const menuActionRef = useRef<(action: string) => void>(() => {})
   useEffect(() => {
-    const unsubscribe = window.api.onMenuAction((action) => {
+    menuActionRef.current = (action) => {
       switch (action) {
         case 'new-project':
           handleNewProject()
@@ -1788,6 +1633,9 @@ function App() {
           break
         case 'import-document':
           handleImportDocument()
+          break
+        case 'show-diagnostics':
+          setShowDiagnostics(true)
           break
         case 'open-preferences':
           useDocumentStore.getState().openToolTab(PREFERENCES_TAB_ID)
@@ -1850,6 +1698,7 @@ function App() {
         case 'toggle-panel-memos': togglePanel('memos'); break
         case 'toggle-panel-quotes': togglePanel('quotes'); break
         case 'toggle-panel-analyses': togglePanel('analyses'); break
+        case 'open-ai-review': useDocumentStore.getState().openToolTab(AI_REVIEW_TAB_ID); break
         case 'toggle-ribbon': toggleRibbonRef.current(); break
         case 'next-tab': useDocumentStore.getState().showAdjacentTab(1); break
         case 'previous-tab': useDocumentStore.getState().showAdjacentTab(-1); break
@@ -1868,84 +1717,14 @@ function App() {
           break
         }
       }
-    })
-    return unsubscribe
-  }, [
-    handleNewProject,
-    handleOpenProject,
-    handleSaveProject,
-    handleSaveProjectAs,
-    handleImportDocument,
-    handleNewCode,
-    openQueryBuilder,
-    openCodebook,
-    openLogbook,
-    openAnalysis,
-    queryStore
-  ])
+    }
+  })
+  useEffect(() => window.api.onMenuAction((action) => menuActionRef.current(action)), [])
 
-  // Custom keyboard shortcuts for project-level operations.
-  // Native text undo/redo/selectAll is handled by the menu's predefined items.
-  // When no text input is focused, these shortcuts trigger project-level actions instead.
-  useEffect(() => {
-    const isTextInput = () => {
-      const el = document.activeElement
-      if (!el) return false
-      const tag = el.tagName.toLowerCase()
-      return tag === 'input' || tag === 'textarea' || (el as HTMLElement).isContentEditable
-    }
-    // A note's editor keeps no native undo history (every keystroke is a
-    // project edit — see CodedTextView), so undo there is project undo.
-    const inNoteEditor = () => !!(document.activeElement as HTMLElement | null)?.closest?.('[data-note-editor]')
-    const handleKeydown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return
-      // The other standard pair for switching tabs (the View menu has
-      // Ctrl+Tab / Ctrl+Shift+Tab): Cmd+Shift+] / [ on macOS, as in
-      // Safari and Finder; Ctrl+PageDown / PageUp elsewhere.
-      const tabStep = isMac
-        ? (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey
-            ? (e.code === 'BracketRight' ? 1 : e.code === 'BracketLeft' ? -1 : 0)
-            : 0)
-        : (e.ctrlKey && !e.shiftKey && !e.altKey
-            ? (e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0)
-            : 0)
-      if (tabStep !== 0) {
-        e.preventDefault()
-        useDocumentStore.getState().showAdjacentTab(tabStep)
-        return
-      }
-      if (isLetterKey(e, 'a') && !isTextInput()) {
-        if (activePanelRef.current === 'documents') {
-          e.preventDefault()
-          const docStore = useDocumentStore.getState()
-          docStore.selectDocuments(new Set(docStore.sources.map((s) => s.guid)))
-        } else if (activePanelRef.current === 'codes') {
-          e.preventDefault()
-          window.dispatchEvent(new CustomEvent('magnolia-select-all-codes'))
-        }
-      } else if (isLetterKey(e, 'z') && !e.shiftKey && (!isTextInput() || inNoteEditor())) {
-        e.preventDefault()
-        useUndoStore.getState().undo()
-      } else if (isLetterKey(e, 'z') && e.shiftKey && (!isTextInput() || inNoteEditor())) {
-        e.preventDefault()
-        useUndoStore.getState().redo()
-      } else if (isLetterKey(e, 'f')) {
-        // Find is the only global Cmd/Ctrl+F behaviour — fires even
-        // when a text input is focused (e.g. while the user is
-        // selecting text in a transcript). Only available when a
-        // document is actually open in the viewer. Opening the popup
-        // also un-hides the Query Results pane so the results are
-        // visible after the user runs Find.
-        const guid = useDocumentStore.getState().viewedDocumentGuid
-        if (!guid) return
-        e.preventDefault()
-        setQueryResultsClosed(false)
-        setShowFindDialog(true)
-      }
-    }
-    window.addEventListener('keydown', handleKeydown)
-    return () => window.removeEventListener('keydown', handleKeydown)
-  }, [])
+  useProjectShortcuts(activePanelRef, useCallback(() => {
+    setQueryResultsClosed(false)
+    setShowFindDialog(true)
+  }, []))
 
   // Update window title with project file name and dirty indicator
   useEffect(() => {
@@ -1964,291 +1743,17 @@ function App() {
     document.title = `${name}${dirty} — Magnolia`
   }, [projectStore.name, projectStore.filePath, projectStore.isDirty, t])
 
-  // Listen for memo updates from the memo edit window
-  useEffect(() => {
-    const unsub = window.api.onMemoUpdate((memo: any) => {
-      const store = useMemoStore.getState()
-      let payload: { guid: string; title: string; content: string }
-      if (memo._isNew) {
-        // First save of a draft memo — create it in the store
-        const { _isNew, ...memoData } = memo
-        store.addMemoFromDraft(memoData)
-        payload = memoData
-      } else {
-        store.updateMemo(memo)
-        payload = memo
-      }
-      // Propagate the edit to any memo element on relationship-map
-      // tabs in this window.
-      const rmStore = useRelationshipMapStore.getState()
-      for (const m of Object.values(rmStore.maps)) {
-        let changed = false
-        const nextElements = m.elements.map((el) => {
-          if (el.kind === 'memo' && el.entityGuid === payload.guid) {
-            changed = true
-            return { ...el, label: payload.title, snippet: payload.content }
-          }
-          return el
-        })
-        if (changed) rmStore.setElements(m.guid, nextElements)
-      }
-      // Memo edits come from an explicit "Save & Close" click, so flush
-      // the project to disk immediately instead of waiting for the
-      // 2-second auto-save debounce. Otherwise users who close the memo
-      // window and immediately reopen the project see stale content.
-      setTimeout(() => { saveProjectRef.current() }, 0)
-    })
-    return unsub
-  }, [])
+  useMemoWindowMessages(saveProjectRef)
 
-  // Listen for memo deletes from the memo edit window. Mirrors the
-  // memo-update flow: remove from the store, drop matching memo
-  // elements from any relationship-map tab, then flush the project
-  // so the deletion sticks.
-  useEffect(() => {
-    const unsub = window.api.onMemoDelete((guid: string) => {
-      deleteMemoEverywhere(guid)
-      setTimeout(() => { saveProjectRef.current() }, 0)
-    })
-    return unsub
-  }, [])
-
-  // The Memos window's actions. Edits are refused with the checkout
-  // prompt while someone else has the project, as in the Saved Memos pane.
-  useEffect(() => {
-    const unsub = window.api.onMemosWindowAction((action, ...args) => {
-      const memo = (guid: unknown) => useMemoStore.getState().findMemo(String(guid))
-      if (action === 'show') {
-        const m = memo(args[0])
-        if (m) showMemoLocation(m)
-        return
-      }
-      if (checkoutLockedByNow()) {
-        useProjectStore.getState().promptCheckoutConflict()
-        return
-      }
-      if (action === 'edit') {
-        const m = memo(args[0])
-        if (m) openMemoEditor(m)
-      } else if (action === 'new') {
-        openMemoEditor({ guid: generateGuid(), type: 'project', title: '', content: '', createdDateTime: new Date().toISOString() }, true)
-      } else if (action === 'delete') {
-        for (const guid of (args[0] as string[]) ?? []) deleteMemoEverywhere(guid)
-        setTimeout(() => { saveProjectRef.current() }, 0)
-      }
-    })
-    return unsub
-  }, [])
-
-  // Keep the Memos window up to date (a no-op while it's closed): memos,
-  // and the names of what they're attached to, change from many places.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const push = () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => { timer = null; window.api.updateMemosWindow(memosWindowData()) }, 150)
-    }
-    const watch = <S, T>(store: { subscribe: (l: (s: S, p: S) => void) => () => void }, pick: (s: S) => T) =>
-      store.subscribe((s, p) => { if (pick(s) !== pick(p)) push() })
-    const unsubs = [
-      watch(useMemoStore, (s) => s.memos),
-      watch(useDocumentStore, (s) => s.sources),
-      watch(useDocumentStore, (s) => s.sourceContents),
-      watch(useQueryStore, (s) => s.savedQueries),
-      watch(useProjectStore, (s) => s.savedAnalyses),
-      watch(useProjectStore, (s) => s.checkoutMarker)
-    ]
-    return () => { unsubs.forEach((u) => u()); if (timer) clearTimeout(timer) }
-  }, [])
-
-  // Listen for analysis actions (save, run-query)
-  useEffect(() => {
-    const unsub = window.api.onAnalysisAction((action, ...args) => {
-      if (action === 'save-analysis') {
-        const [analysis] = args as [{ guid: string; toolType: string; name: string; config: any }]
-        const ps = useProjectStore.getState()
-        const existing = ps.savedAnalyses ?? []
-        const idx = existing.findIndex((a) => a.guid === analysis.guid)
-        const now = new Date().toISOString()
-        const entry = {
-          guid: analysis.guid,
-          toolType: analysis.toolType as any,
-          name: analysis.name,
-          config: analysis.config,
-          createdDateTime: idx >= 0 ? existing[idx].createdDateTime : now,
-          modifiedDateTime: now
-        }
-        if (idx >= 0) {
-          const updated = [...existing]
-          updated[idx] = entry
-          ps.setSavedAnalyses(updated)
-        } else {
-          ps.setSavedAnalyses([...existing, entry])
-        }
-      } else if (action === 'run-cooccurrence-query') {
-        // Build an overlap query for two codes, including document filter
-        // and any survey-cell (question) scope the tool was narrowed to.
-        const [codeGuidA, codeGuidB, filteredGuids, scope] = args as [string, string, string[] | undefined, SurveyCellScopeArgs | undefined]
-        const baseFilter: Query['documentFilter'] = filteredGuids && filteredGuids.length > 0 ? { sourceGuids: filteredGuids } : {}
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter(baseFilter, scope),
-          codeCondition: {
-            type: 'overlap',
-            condition1: { type: 'code', codeGuid: codeGuidA },
-            condition2: { type: 'code', codeGuid: codeGuidB }
-          }
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'run-code-in-doc-query') {
-        // Build a query for a code in specific documents
-        const [codeGuid, sourceGuids, filteredGuids, scope] = args as [string, string[], string[] | undefined, SurveyCellScopeArgs | undefined]
-        const docGuids = filteredGuids && filteredGuids.length > 0 ? sourceGuids.filter((g) => filteredGuids.includes(g)) : sourceGuids
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter({ sourceGuids: docGuids }, scope),
-          codeCondition: { type: 'code', codeGuid }
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'run-codes-in-doc-query') {
-        // Build an OR query for multiple codes in specific documents (for totals)
-        const [codeGuids, sourceGuids, scope] = args as [string[], string[], SurveyCellScopeArgs | undefined]
-        const codeCondition = codeGuids.length === 1
-          ? { type: 'code' as const, codeGuid: codeGuids[0] }
-          : { type: 'or' as const, conditions: codeGuids.map((g) => ({ type: 'code' as const, codeGuid: g })) }
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter({ sourceGuids }, scope),
-          codeCondition
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'open-framework-matrix') {
-        // Codes in Documents → "Open as Framework Matrix": a fresh,
-        // unsaved matrix seeded with the grid's codes and documents.
-        const [config] = args as [any]
-        openAnalysis('framework-matrix', config)
-      } else if (action === 'run-code-in-tag-query') {
-        // Build a query for a code filtered by tag (include or exclude)
-        const [codeGuid, tagGuid, excludeTagGuids, scope] = args as [string, string | null, string[] | undefined, SurveyCellScopeArgs | undefined]
-        const filter: Query['documentFilter'] = {}
-        if (tagGuid) {
-          filter.tagGuids = [tagGuid]
-        }
-        if (excludeTagGuids && excludeTagGuids.length > 0) {
-          filter.tagExcludeGuids = excludeTagGuids
-        }
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter(filter, scope),
-          codeCondition: { type: 'code', codeGuid }
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'run-query-in-docs') {
-        // Run a saved query scoped to specific documents
-        const [query, sourceGuids, scope] = args as [Query, string[], SurveyCellScopeArgs | undefined]
-        const scopedQuery: Query = {
-          documentFilter: applySurveyScopeToFilter({ sourceGuids }, scope),
-          codeCondition: query.codeCondition
-        }
-        useQueryStore.getState().setComplexQuery(scopedQuery)
-      } else if (action === 'run-word-query') {
-        // Build a text search query for a word in specific documents,
-        // limited to coded passages, or to saved queries' results, when
-        // the tool counted those.
-        const [word, filteredGuids, scope, codes, queryGuids] = args as [string, string[] | undefined, SurveyCellScopeArgs | undefined, WordQueryCodes | undefined, string[] | undefined]
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter(filteredGuids && filteredGuids.length > 0 ? { sourceGuids: filteredGuids } : {}, scope),
-          codeCondition: wordCondition(word, codes),
-          within: withinQueries(queryGuids)
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'run-sentence-query') {
-        // The sentences containing both words (Word Combinations' associations).
-        const [word1, word2, filteredGuids, scope, codes, queryGuids] = args as [string, string, string[] | undefined, SurveyCellScopeArgs | undefined, WordQueryCodes | undefined, string[] | undefined]
-        const query: Query = {
-          documentFilter: applySurveyScopeToFilter(filteredGuids && filteredGuids.length > 0 ? { sourceGuids: filteredGuids } : {}, scope),
-          codeCondition: sentenceCondition(word1, word2, codes),
-          within: withinQueries(queryGuids)
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'open-document') {
-        const [sourceGuid] = args as [string]
-        useDocumentStore.getState().viewDocument(sourceGuid)
-      } else if (action === 'view-document-at') {
-        const [sourceGuid, startCp, endCp] = args as [string, number, number]
-        useDocumentStore.getState().viewDocumentAt(sourceGuid, startCp, endCp)
-      } else if (action === 'run-code-query') {
-        const [codeGuid] = args as [string]
-        const query: Query = {
-          documentFilter: {},
-          codeCondition: { type: 'code', codeGuid }
-        }
-        useQueryStore.getState().setComplexQuery(query)
-      } else if (action === 'open-memo') {
-        const [memoGuid] = args as [string]
-        const memo = useMemoStore.getState().findMemo(memoGuid)
-        if (memo) {
-          window.api.openMemoEditWindow({
-            memo,
-            theme: document.documentElement.getAttribute('data-theme') || ''
-          })
-        }
-      } else if (action === 'run-saved-query') {
-        const [queryGuid] = args as [string]
-        useQueryStore.getState().runSavedQuery(queryGuid)
-      } else if (action === 'select-tag-documents') {
-        const [tagGuid] = args as [string]
-        const tag = useTagStore.getState().tags.find((t) => t.guid === tagGuid)
-        if (tag) {
-          useDocumentStore.getState().selectDocuments(new Set(tag.memberSourceGuids))
-        }
-      } else if (action === 'select-tag-category-documents') {
-        const [categoryGuid] = args as [string]
-        const tgStore = useTagStore.getState()
-        const categoryTags = tgStore.tags.filter((t) => t.categoryGuid === categoryGuid)
-        const allGuids = new Set<string>()
-        for (const tag of categoryTags) {
-          for (const guid of tag.memberSourceGuids) allGuids.add(guid)
-        }
-        useDocumentStore.getState().selectDocuments(allGuids)
-      } else if (action === 'select-folder-documents') {
-        const [folderGuid] = args as [string]
-        const ds = useDocumentStore.getState()
-        // Recursively walk sub-folders so descendant docs are included,
-        // matching how Group-by-folder resolves a folder's source set.
-        const folderSet = new Set<string>([folderGuid])
-        let added = true
-        while (added) {
-          added = false
-          for (const f of ds.folders) {
-            if (f.parentGuid && folderSet.has(f.parentGuid) && !folderSet.has(f.guid)) {
-              folderSet.add(f.guid)
-              added = true
-            }
-          }
-        }
-        const docs = new Set<string>()
-        for (const s of ds.sources) {
-          const fg = ds.sourceFolder[s.guid]
-          if (fg && folderSet.has(fg)) docs.add(s.guid)
-        }
-        ds.selectDocuments(docs)
-      } else if (action === 'open-saved-analysis') {
-        const [toolType, savedConfig] = args as [string, any]
-        // Callers from other analysis windows only know the guid/name — look
-        // up the full saved config from the project store.
-        let finalConfig = savedConfig
-        if (savedConfig?.guid) {
-          const ps = useProjectStore.getState()
-          const sa = (ps.savedAnalyses ?? []).find((a) => a.guid === savedConfig.guid)
-          if (sa) finalConfig = { ...sa.config, guid: sa.guid, name: sa.name }
-        }
-        openSavedAnalysis(toolType as any, finalConfig)
-      }
-    })
-    return unsub
-  }, [openSavedAnalysis, openAnalysis])
+  useAnalysisMessages(openAnalysis, openSavedAnalysis)
 
   // Listen for open-recent-project from welcome screen
   useEffect(() => {
     const unsub = window.api.onOpenRecentProject(async (filePath) => {
+      const t = latestT.current
+      if (!(await saveBeforeSwitchingRef.current())) return
       loadInProgressRef.current = true
+      noteBulkReset()
       cancelPendingAutoSave()
       setLoadProgress({ stage: t('app.opening'), current: 0, total: 0 })
       setMissingBinaries([])
@@ -2276,17 +1781,18 @@ function App() {
                 creationDateTime: project.creationDateTime,
                 modifyingUserGUID: project.modifyingUserGUID,
                 modifiedDateTime: project.modifiedDateTime,
-                filePath: (data as any).filePath,
+                filePath: data.filePath,
                 savedAnalyses: project.savedAnalyses
               })
           },
           { label: t('app.step.documents'), run: () => useDocumentStore.getState().setSources(project.sources, sourceContents) },
-          { label: t('app.step.folders'), run: () => useDocumentStore.getState().setFolders((project as any).folders ?? [], (project as any).sourceFolder ?? {}) },
+          { label: t('app.step.folders'), run: () => useDocumentStore.getState().setFolders(project.folders ?? [], project.sourceFolder ?? {}) },
           { label: t('app.step.codes'), run: () => useCodeStore.getState().setCodes(project.codes) },
           {
             label: t('app.step.tags'),
             run: () => {
-              useTagStore.getState().setTags(project.sets)
+              const sourceGuids = new Set(project.sources.map((s) => s.guid))
+              useTagStore.getState().setTags(tagsWithMembersIn(project.sets, (guid) => sourceGuids.has(guid)))
               useTagStore.getState().setCategories(project.tagCategories ?? [])
             }
           },
@@ -2298,9 +1804,10 @@ function App() {
             }
           },
           { label: t('app.step.logbook'), run: () => useLogbookStore.getState().setEntries(project.logbookEntries ?? []) },
+          { label: t('app.step.ai'), run: () => useAiStore.getState().setProjectAi(project.ai) },
           { label: t('app.step.memos'), run: () => useMemoStore.getState().setMemos(project.memos ?? []) },
           { label: t('app.step.quotes'), run: () => useQuoteStore.getState().setQuotes(project.quotes ?? []) },
-          { label: t('app.step.tabs'), run: () => restoreTabState((project as any).tabState) }
+          { label: t('app.step.tabs'), run: () => restoreTabState(project.tabState) }
         ]
         for (let i = 0; i < steps.length; i++) {
           setLoadProgress({ stage: t('app.populating', { what: steps[i].label }), current: i + 1, total: steps.length })
@@ -2312,7 +1819,12 @@ function App() {
         // a post-load autosave (a needless full-archive rewrite). See the
         // matching note in the file-picker open path above.
         useProjectStore.getState().markClean()
-        setMissingBinaries((data as any).missingBinaries ?? [])
+        noteStateMatchesFile()
+        startUndoAfresh()
+        setMissingBinaries(data.missingBinaries ?? [])
+        useProjectStore.getState().setNewerFormat(data.newerFormat?.savedBy ?? null)
+        setNotKept(data.notKept ?? null)
+        setNotKeptOpen(notKeptKinds(data.notKept ?? null).length > 0)
         applyCheckoutInfo(data)
         window.api.trackRecentProject(project.name, filePath)
       } catch (err) {
@@ -2323,17 +1835,22 @@ function App() {
       }
     })
     return unsub
-  }, [cancelPendingAutoSave, liftLoadSuppression, applyCheckoutInfo])
+  }, [cancelPendingAutoSave, liftLoadSuppression, applyCheckoutInfo, latestT, restoreTabState])
 
   // Hidden flush-on-close: when the main process intercepts the window
   // close, write the current project to disk before letting the window go.
   // While the save is in flight we ping a heartbeat to main every second
   // — main's watchdog only fires on silence, so a multi-minute save on a
-  // large project keeps the window open indefinitely. notifyFlushComplete
-  // fires regardless of save outcome so a thrown writer error doesn't
-  // trap the user inside a window they asked to close.
+  // large project keeps the window open indefinitely. If the save fails,
+  // the person is asked whether to close anyway (losing the changes) or
+  // stay; a writer error never traps them in a window they asked to close.
+  //
+  // Registered once: re-registering whenever collectProject changed
+  // (every edit) left a moment with no listener, and a close that landed
+  // in it got no save — the watchdog closed the window after 4 s.
   useEffect(() => {
     const unsub = window.api.onFlushAndClose(async () => {
+      const t = latestT.current
       flushViewPositions()
       const ps = useProjectStore.getState()
       if (ps.isDirty && ps.filePath) {
@@ -2342,24 +1859,36 @@ function App() {
         // first interval tick (which is a full second away).
         window.api.sendFlushHeartbeat()
         try {
-          const result = await window.api.saveProject({
-            project: collectProject(),
-            sourceContents: useDocumentStore.getState().sourceContents,
-            filePath: ps.filePath,
-            userName: usePreferencesStore.getState().userName.trim() || undefined
-          })
-          // Someone else now holds the lock — same staleness check as the
-          // normal save path. There's no room for a Merge-reconciliation
-          // dialog in the middle of closing the window, so this window's
-          // last few seconds of unsaved edits are dropped rather than
-          // risking a blind overwrite of the other person's already-saved
-          // changes; the far worse outcome. The next open will show the
-          // normal checkout-conflict dialog naming who holds it now.
-          if (result && typeof result === 'object' && (result as any).conflict) {
-            console.warn('[flush-and-close] save refused — locked by', (result as any).marker?.userName)
+          let why: { error?: string; lockedBy?: string } | null = null
+          try {
+            const result = await window.api.saveProject({
+              project: collectProject(),
+              sourceContents: useDocumentStore.getState().sourceContents,
+              filePath: ps.filePath,
+              userName: usePreferencesStore.getState().userName.trim() || undefined,
+              allowEmpty: emptySaveAllowed()
+            })
+            // Someone else now holds the lock — same staleness check as
+            // the normal save path. There's no room for a Merge
+            // reconciliation in the middle of closing the window, and
+            // overwriting the other person's already-saved changes would
+            // be far worse, so this is a save that failed: ask below.
+            if (isConflict(result)) {
+              why = { lockedBy: result.marker?.userName || '?' }
+            } else if (isGuardBlocked(result)) {
+              why = { error: String(result.message) }
+            }
+          } catch (err) {
+            console.error('Pre-close flush failed:', err)
+            why = { error: errorMessage(err) }
           }
-        } catch (err) {
-          console.error('Pre-close flush failed:', err)
+          // The changes would be lost: ask first (heartbeats keep the
+          // watchdog away meanwhile). Cancel keeps the window open.
+          if (why && !(await window.api.confirmLosingChanges(ps.name, { ...why, closing: true }))) {
+            window.api.cancelFlush()
+            setSaveFailure(why.error ?? t('saveFailed.lockedBy', { name: why.lockedBy }))
+            return
+          }
         } finally {
           clearInterval(heartbeat)
         }
@@ -2398,7 +1927,7 @@ function App() {
       window.api.notifyFlushComplete()
     })
     return unsub
-  }, [collectProject])
+  }, [latestT])
 
   // Listen for new-project-at-path from the welcome screen. The main
   // process has already written an empty .qdpx at filePath; we just need
@@ -2417,244 +1946,30 @@ function App() {
         filePath,
         savedAnalyses: []
       })
+      noteStateMatchesFile()
+      startUndoAfresh()
       window.api.trackRecentProject(projectName, filePath)
     })
     return unsub
   }, [])
 
-  // Listen for live preview queries from the query builder window
-  // Use getState() inside callbacks to avoid re-subscribing on every store change
-  useEffect(() => {
-    const unsub = window.api.onPreviewFromBuilder((query, graphLayout) => {
-      if (query) {
-        useQueryStore.getState().setComplexQuery(query, graphLayout)
-      } else {
-        useQueryStore.getState().clearQuery()
-      }
-    })
-    return unsub
-  }, [])
+  useQueryBuilderMessages(setPulsedQueryGuid)
 
-  // Listen for save-query requests from the query builder window
-  useEffect(() => {
-    const unsub = window.api.onSaveQueryFromBuilder((query, name, graphLayout, savedGuid) => {
-      useQueryStore.getState().setComplexQuery(query, graphLayout)
-      // Honour the builder-supplied guid so the builder can flip its
-      // own editGuid state in the same render — title-row inline name
-      // appears immediately instead of after a re-mount.
-      useQueryStore.getState().saveCurrentQuery(name, graphLayout, savedGuid)
-    })
-    return unsub
-  }, [])
+  useCodebookMessages()
 
-  // Listen for codebook updates from the codebook window. Actions from
-  // its right-click menu mirror the Codes pane's; each that changes the
-  // codes sends the Codebook its codes again so it shows the change.
-  useEffect(() => {
-    const unsub = window.api.onCodebookUpdate((action, ...args) => {
-      const cs = useCodeStore.getState()
-      const lockedMutation = ['rename-code', 'recolor-code', 'add-child-code', 'move-code-to-top', 'delete-code'].includes(action)
-      if (lockedMutation && checkoutLockedByNow()) {
-        useProjectStore.getState().promptCheckoutConflict()
-        return
-      }
-      switch (action) {
-        case 'rename-code': {
-          const [guid, name] = args
-          if (typeof name === 'string' && name.trim()) cs.renameCode(guid, name.trim())
-          sendCodebookData()
-          break
-        }
-        case 'recolor-code': {
-          const [guid, color] = args
-          cs.recolorCode(guid, color)
-          sendCodebookData()
-          break
-        }
-        case 'add-child-code': {
-          // As in the Codes pane: a "New Code" in the parent's colour,
-          // which the Codebook then opens for renaming.
-          const [parentGuid] = args
-          const parent = cs.findCode(parentGuid)
-          const color = parent?.color || codeColourPresetsFor(usePreferencesStore.getState())[0]
-          const guid = cs.addCode(t('codes.defaultName'), color, parentGuid)
-          sendCodebookData(guid)
-          break
-        }
-        case 'move-code-to-top': {
-          const [guid] = args
-          cs.moveCode(guid, null)
-          sendCodebookData()
-          break
-        }
-        case 'delete-code': {
-          const [guid] = args
-          cs.removeCode(guid)
-          sendCodebookData()
-          break
-        }
-        case 'show-in-all-documents': {
-          const [codeGuid] = args
-          useQueryStore.getState().setComplexQuery({ documentFilter: {}, codeCondition: { type: 'code', codeGuid } })
-          break
-        }
-        case 'show-in-active-document': {
-          const [codeGuid] = args
-          const viewedGuid = useDocumentStore.getState().viewedDocumentGuid
-          if (!viewedGuid) break
-          useQueryStore.getState().setComplexQuery({ documentFilter: { sourceGuids: [viewedGuid] }, codeCondition: { type: 'code', codeGuid } })
-          break
-        }
-        case 'save-code': {
-          const [guid, name, color, description, hotkey] = args
-          cs.renameCode(guid, name)
-          cs.recolorCode(guid, color)
-          cs.setCodeDescription(guid, description)
-          cs.setCodeHotkey(guid, hotkey)
-          break
-        }
-        case 'merge-codes': {
-          const [imported] = args
-          cs.mergeCodes(imported)
-          break
-        }
-      }
-    })
-    return unsub
-  }, [])
-
-  // Listen for query results window close (pop back in)
-  useEffect(() => {
-    const unsub = window.api.onQueryResultsClosed(() => {
-      setQueryResultsPoppedOut(false)
-    })
-    return unsub
-  }, [])
-
-  // Listen for double-click jumps from the popped-out query results
-  // window. Equivalent to calling viewDocumentAt directly when the
-  // results are inline in the main window.
-  useEffect(() => {
-    const unsub = window.api.onJumpToQueryResult((target) => {
-      // Survey-cell results: prime the survey viewer with the
-      // matching respondent + scroll target before opening the tab,
-      // mirroring the inline-panel path.
-      if (target.surveyCell) {
-        const svs = useSurveyViewStore.getState()
-        svs.setView(target.sourceGuid, 'respondent', target.surveyCell.respondentId)
-        svs.setScrollTarget({
-          surveyGuid: target.sourceGuid,
-          respondentId: target.surveyCell.respondentId,
-          questionId: target.surveyCell.questionId
-        })
-      }
-      useDocumentStore.getState().viewDocumentAt(
-        target.sourceGuid,
-        target.startPosition,
-        target.endPosition,
-        target.pdfRegion,
-        target.timeRange
-      )
-    })
-    return unsub
-  }, [])
-
-  // Handle actions from popped-out query results window
-  useEffect(() => {
-    const unsub = window.api.onQueryResultsAction((action, payload) => {
-      switch (action) {
-        case 'edit-query': {
-          const qs = useQueryStore.getState()
-          const saved = qs.savedQueries.find(
-            (sq) => JSON.stringify(sq.query) === JSON.stringify(qs.currentQuery)
-          )
-          if (saved) {
-            openQueryBuilder(saved.guid)
-          } else {
-            openQueryBuilder(undefined, true)
-          }
-          break
-        }
-        case 'clear-query':
-          useQueryStore.getState().clearQuery()
-          break
-        case 'close-panel':
-          // The pop-out's × closes the pane too, as the popped-in one's does.
-          setQueryResultsClosed(true)
-          break
-        case 'save-query': {
-          const q = useQueryStore.getState().currentQuery
-          const defaultName = q
-            ? describeQuery(q, codeStore.findCode, documentStore.sources, tagStore.tags)
-            : ''
-          setSaveQueryName(defaultName)
-          setShowSaveQueryDialog(true)
-          break
-        }
-        case 'code-all-new-code':
-          setPendingCodeAllNewCode(true)
-          setShowNewCodeDialog(true)
-          break
-        case 'code-all-existing-code': {
-          // Mirror onApplyCodeToResults from the popped-in
-          // QueryResultViewer: apply the dropped code to every
-          // result. Survey-cell / region results carry real
-          // selectionGuids; text-match results get a new selection
-          // created on the fly so the code can attach.
-          if (payload?.guid) {
-            const qs = useQueryStore.getState()
-            const ds = useDocumentStore.getState()
-            for (const r of qs.results) {
-              const isRealSelection = !r.selectionGuid.startsWith('text-match-')
-              if (isRealSelection) {
-                const alreadyApplied = r.matchedCodes.some((c) => c.guid === payload.guid)
-                if (!alreadyApplied) {
-                  ds.addCodingToSelection(r.sourceGuid, r.selectionGuid, payload.guid)
-                }
-              } else {
-                const selGuid = ds.addSelection(r.sourceGuid, r.startPosition, r.endPosition, r.matchedText)
-                ds.addCodingToSelection(r.sourceGuid, selGuid, payload.guid)
-              }
-            }
-          }
-          break
-        }
-        case 'select-documents': {
-          // Mirror handleSelectDocuments from QueryResultViewer:
-          // select every source document + every survey respondent
-          // the current results came from, so the user can drag a
-          // tag onto the Document Browser to tag them all.
-          const qs = useQueryStore.getState()
-          const ds = useDocumentStore.getState()
-          const docGuids = new Set<string>()
-          const entityKeys = new Set<string>()
-          for (const r of qs.results) {
-            if (r.surveyCell) entityKeys.add(surveyEntityKey('resp', r.sourceGuid, r.surveyCell.respondentId))
-            else docGuids.add(r.sourceGuid)
-          }
-          ds.selectDocuments(docGuids)
-          ds.selectSurveyEntities(entityKeys)
-          break
-        }
-        // Saved-query actions from the popped-out Saved Queries
-        // sidebar. Each carries a guid (and optionally a new name)
-        // in the payload so the main app can dispatch to its store.
-        case 'run-saved-query':
-          if (payload?.guid) useQueryStore.getState().runSavedQuery(payload.guid)
-          break
-        case 'delete-saved-query':
-          if (payload?.guid) useQueryStore.getState().deleteSavedQuery(payload.guid)
-          break
-        case 'rename-saved-query':
-          if (payload?.guid && payload?.name) useQueryStore.getState().renameSavedQuery(payload.guid, payload.name)
-          break
-        case 'edit-saved-query':
-          if (payload?.guid) openQueryBuilder(payload.guid)
-          break
-      }
-    })
-    return unsub
-  }, [codeStore.findCode, documentStore.sources, tagStore.tags, openQueryBuilder])
+  useQueryResultsWindowMessages({
+    openQueryBuilder,
+    setPoppedOut: setQueryResultsPoppedOut,
+    setClosed: setQueryResultsClosed,
+    askToSaveQuery: useCallback((defaultName: string) => {
+      setSaveQueryName(defaultName)
+      setShowSaveQueryDialog(true)
+    }, []),
+    askForCodeForAll: useCallback(() => {
+      setPendingCodeAllNewCode(true)
+      setShowNewCodeDialog(true)
+    }, [])
+  })
 
   // Keep query-builder tab titles in sync with their backing saved-query
   // names — when a user renames a saved query (in-window or in the popped
@@ -2674,117 +1989,11 @@ function App() {
     }
   }, [queryStore.savedQueries])
 
-  // Push live updates to popped-out query results window
-  useEffect(() => {
-    if (!queryResultsPoppedOut) return
-    const qs = useQueryStore.getState()
-    const theme = document.documentElement.getAttribute('data-theme') || ''
-    const qName = qs.currentQuery
-      ? (() => {
-          const saved = qs.savedQueries.find(
-            (sq) => JSON.stringify(sq.query) === JSON.stringify(qs.currentQuery)
-          )
-          return saved
-            ? saved.name
-            : describeQuery(qs.currentQuery!, codeStore.findCode, documentStore.sources, tagStore.tags)
-        })()
-      : t('results.title')
-    const isUnsaved = qs.isActive && qs.currentQuery
-      ? !qs.savedQueries.some((sq) => JSON.stringify(sq.query) === JSON.stringify(qs.currentQuery))
-      : false
-    const docStore = useDocumentStore.getState()
-    const cdStore = useCodeStore.getState()
-    const sourceSelections: Record<string, any[]> = {}
-    const pdfFilePaths: Record<string, string> = {}
-    const pdfPageOffsets: Record<string, number[]> = {}
-    const videoFilePaths: Record<string, string> = {}
-    const videoMimeTypes: Record<string, string> = {}
-    const surveysByGuid: Record<string, SurveyData> = {}
-    for (const src of docStore.sources) {
-      if (src.selections.length > 0) sourceSelections[src.guid] = src.selections
-      const fp = (src as any).formatData?.pdfFilePath ?? (src as any).formatData?.imageFilePath
-      if (fp) pdfFilePaths[src.guid] = fp
-      const po = (src as any).formatData?.pdfPageOffsets
-      if (po?.length) pdfPageOffsets[src.guid] = po
-      const vp = (src as any).formatData?.videoFilePath
-      if (vp) {
-        videoFilePaths[src.guid] = vp
-        videoMimeTypes[src.guid] = (src as any).formatData?.mimeType || 'video/mp4'
-      }
-      if (src.sourceType === 'survey') {
-        const survey = (src.formatData as SurveyFormatData | undefined)?.survey
-        if (survey) surveysByGuid[src.guid] = survey
-      }
-    }
-    const codes = cdStore.flatCodes().map((c) => ({ guid: c.guid, name: c.name, color: c.color }))
-
-    const initData: QueryResultsInitData = {
-      results: qs.results,
-      queryName: qName,
-      isActive: qs.isActive,
-      isLoading: qs.isLoading,
-      isUnsaved,
-      theme,
-      sourceSelections,
-      surveysByGuid,
-      pdfFilePaths,
-      pdfPageOffsets,
-      videoFilePaths,
-      videoMimeTypes,
-      codes,
-      savedQueries: qs.savedQueries,
-      currentQuery: qs.currentQuery ?? undefined
-    }
-    window.api.updateQueryResultsWindow(initData)
-  }, [queryResultsPoppedOut, queryStore.results, queryStore.currentQuery, queryStore.isActive, queryStore.isLoading, queryStore.savedQueries, codeStore.findCode, documentStore.sources, tagStore.tags])
+  useQueryResultsWindowUpdates(queryResultsPoppedOut)
 
 
-  // Listen for logbook updates from the logbook window
-  useEffect(() => {
-    const unsub = window.api.onLogbookUpdate((action, ...args) => {
-      const ls = useLogbookStore.getState()
-      switch (action) {
-        case 'add-entry': {
-          const [entry] = args
-          ls.setEntries([entry, ...ls.entries])
-          useProjectStore.getState().markDirty()
-          break
-        }
-        case 'update-entry': {
-          const [guid, title, content] = args
-          ls.updateEntry(guid, title, content)
-          break
-        }
-        case 'remove-entry': {
-          const [guid] = args
-          ls.removeEntry(guid)
-          break
-        }
-      }
-    })
-    return unsub
-  }, [])
+  useLogbookMessages()
 
-  // Listen for final query results from the query builder window
-  useEffect(() => {
-    const unsub = window.api.onQueryFromBuilder((query, editSavedQueryGuid, graphLayout) => {
-      if (editSavedQueryGuid) {
-        const qs = useQueryStore.getState()
-        // Update the saved query's payload + graph layout, but
-        // preserve its existing name. The user may have renamed the
-        // query inline via the title-row suffix, and subsequent
-        // edits + Update Query should never silently overwrite
-        // that with an auto-generated description.
-        qs.updateSavedQuery(editSavedQueryGuid, query, graphLayout)
-        qs.runSavedQuery(editSavedQueryGuid)
-        setPulsedQueryGuid(editSavedQueryGuid)
-        setTimeout(() => setPulsedQueryGuid(null), 1500)
-      } else {
-        useQueryStore.getState().setComplexQuery(query, graphLayout)
-      }
-    })
-    return unsub
-  }, [])
 
   // ── Ribbon (Toolbar Style "Ribbon") ── Every button runs the same
   // action as its counterpart in the icon toolbar and its popovers.
@@ -2868,6 +2077,18 @@ function App() {
             panelButton('quotes', PANE_ICONS.quotes, panelVisibility.quotes),
             panelButton('analyses', PANE_ICONS.analyses, panelVisibility.analyses)
           ]
+        },
+        {
+          label: t('toolbar.groupAi'),
+          buttons: [
+            {
+              id: 'ai-review',
+              label: t('ai.review.title'),
+              icon: faSparkles,
+              title: t('toolbar.aiReviewTitle'),
+              onClick: () => useDocumentStore.getState().openToolTab(AI_REVIEW_TAB_ID)
+            }
+          ]
         }
       ]
     },
@@ -2880,7 +2101,8 @@ function App() {
           buttons: [
             { id: 'manual', label: t('toolbar.manual'), title: t('toolbar.manualDescription'), icon: HELP_ICONS.manual, onClick: () => window.open(MANUAL_URL, '_blank') },
             { id: 'licence', label: t('toolbar.licence'), title: t('toolbar.licenceAttributions'), icon: HELP_ICONS.licence, onClick: () => setShowLicenceDialog(true) },
-            { id: 'donate', label: t('toolbar.donate'), title: t('toolbar.donateDescription'), icon: HELP_ICONS.donate, onClick: () => window.open(SPONSOR_URL, '_blank') }
+            { id: 'donate', label: t('toolbar.donate'), title: t('toolbar.donateDescription'), icon: HELP_ICONS.donate, onClick: () => window.open(SPONSOR_URL, '_blank') },
+            { id: 'diagnostics', label: t('diagnostics.short'), title: t('diagnostics.description'), icon: HELP_ICONS.diagnostics, onClick: () => setShowDiagnostics(true) }
           ]
         }
       ]
@@ -3300,7 +2522,7 @@ function App() {
           {/* Help: bundles the Licence & Attributions dialog, the online
               user manual, and a Donate link into one popover — see
               HelpPopover for the popover UI. */}
-          <HelpPopover onShowLicence={() => setShowLicenceDialog(true)} />
+          <HelpPopover onShowLicence={() => setShowLicenceDialog(true)} onShowDiagnostics={() => setShowDiagnostics(true)} />
           </div>
           </div>
           </div>
@@ -3328,6 +2550,19 @@ function App() {
             window controls are the only way to move, resize, or close the
             frameless window (GitHub issue #15). */}
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', height: '100%' }}>
+          {saveFailure && (
+            <AlertPill label={t('saveFailed.pill')} title={t('saveFailed.pillTitle')} onClick={() => setSaveFailureOpen(true)} />
+          )}
+          {projectStore.newerFormat && (
+            <AlertPill
+              label={t('newerFormat.pill')}
+              title={t('newerFormat.pillTitle')}
+              onClick={() => useProjectStore.setState({ newerFormatNotice: true })}
+            />
+          )}
+          {notKeptKinds(notKept ?? null).length > 0 && (
+            <AlertPill label={t('notKept.pill')} title={t('notKept.pillTitle')} onClick={() => setNotKeptOpen(true)} />
+          )}
           <CheckOutButton />
           <WindowControls />
         </div>
@@ -3363,9 +2598,8 @@ function App() {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-d" style={rh} />)
                     panels.push(
                       <Panel key="documents" defaultSize={35} minSize={15}>
-                        <div style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined} onMouseDown={() => setActivePanel('documents')}>
+                        <div {...inertIf(mergeActive)} style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined} onMouseDown={() => setActivePanel('documents')}>
                           <DocumentBrowser
-                            onImport={handleImportDocument}
                             onSurveyImport={queueSurveyImport}
                             showManageDocTags={showManageDocTags}
                             onCloseManageDocTags={() => setShowManageDocTags(false)}
@@ -3380,7 +2614,7 @@ function App() {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-c" style={rh} />)
                     panels.push(
                       <Panel key="codes" defaultSize={35} minSize={15}>
-                        <div style={{ height: '100%', opacity: (reportsToolActive || mergeActive) ? 0.62 : 1, pointerEvents: (reportsToolActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : reportsToolActive ? t('app.noCodesInReport') : undefined} onMouseDown={() => setActivePanel('codes')}>
+                        <div {...inertIf(reportsToolActive || mergeActive)} style={{ height: '100%', opacity: (reportsToolActive || mergeActive) ? 0.62 : 1, pointerEvents: (reportsToolActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : reportsToolActive ? t('app.noCodesInReport') : undefined} onMouseDown={() => setActivePanel('codes')}>
                           <CodeBrowser onNewCode={handleNewCode} onClose={() => closePanel('codes')} />
                         </div>
                       </Panel>
@@ -3423,7 +2657,7 @@ function App() {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-m" style={rh} />)
                     panels.push(
                       <Panel key="memos" defaultSize={33} minSize={15}>
-                        <div style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined}>
+                        <div {...inertIf(mergeActive)} style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined}>
                           <MemosPane onClose={() => closePanel('memos')} />
                         </div>
                       </Panel>
@@ -3433,7 +2667,7 @@ function App() {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-qt" style={rh} />)
                     panels.push(
                       <Panel key="quotes" defaultSize={33} minSize={15}>
-                        <div style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noQuotesInQuery') : undefined}>
+                        <div {...inertIf(queryBuilderActive || mergeActive)} style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noQuotesInQuery') : undefined}>
                           <QuotesPane onClose={() => closePanel('quotes')} />
                         </div>
                       </Panel>
@@ -3443,7 +2677,7 @@ function App() {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-a" style={rh} />)
                     panels.push(
                       <Panel key="analyses" defaultSize={34} minSize={15}>
-                        <div style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noAnalysesInQuery') : undefined}>
+                        <div {...inertIf(queryBuilderActive || mergeActive)} style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noAnalysesInQuery') : undefined}>
                           <SavedAnalyses
                             onOpen={openSavedAnalysis}
                             onClose={() => closePanel('analyses')}
@@ -3471,7 +2705,7 @@ function App() {
         )}
         {!queryResultsHidden && (
           <Panel defaultSize={30} minSize={10} collapsible>
-          <div style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined}>
+          <div {...inertIf(mergeActive)} style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined}>
           <QueryResultViewer
             sidebar={
               <SavedQueries
@@ -3530,22 +2764,7 @@ function App() {
               setPendingCodeAllNewCode(true)
               setShowNewCodeDialog(true)
             }}
-            onApplyCodeToResults={(codeGuid) => {
-              const qs = useQueryStore.getState()
-              const ds = useDocumentStore.getState()
-              for (const r of qs.results) {
-                const isRealSelection = !r.selectionGuid.startsWith('text-match-')
-                if (isRealSelection) {
-                  const alreadyApplied = r.matchedCodes.some((c) => c.guid === codeGuid)
-                  if (!alreadyApplied) {
-                    ds.addCodingToSelection(r.sourceGuid, r.selectionGuid, codeGuid)
-                  }
-                } else {
-                  const selGuid = ds.addSelection(r.sourceGuid, r.startPosition, r.endPosition, r.matchedText)
-                  ds.addCodingToSelection(r.sourceGuid, selGuid, codeGuid)
-                }
-              }
-            }}
+            onApplyCodeToResults={codeAllResults}
           />
           </div>
         </Panel>
@@ -3607,6 +2826,7 @@ function App() {
         <ZoteroImportDialog onClose={() => setShowZoteroImport(false)} onImport={(job) => void handleZoteroImport(job)} />
       )}
       <LicenceDialog open={showLicenceDialog} onClose={() => setShowLicenceDialog(false)} />
+      <DiagnosticsDialog open={showDiagnostics} onClose={() => setShowDiagnostics(false)} />
       {/* !stealBackConflict guards against both rendering at once: they're
           set independently (markDirty's edit-time block calls
           promptCheckoutConflict; a save's own conflict check sets
@@ -3660,6 +2880,23 @@ function App() {
           />
         )
       })()}
+
+      <NewerFormatAlert />
+
+      <NotKeptAlert
+        counts={notKept ?? null}
+        open={notKeptOpen}
+        onSaveAs={() => handleSaveProjectAs().then((saved) => { if (saved) setNotKept(null) }).catch((err: unknown) => setSaveFailure(errorMessage(err)))}
+        onClose={() => setNotKeptOpen(false)}
+      />
+
+      <SaveFailedAlert
+        error={saveFailure}
+        open={saveFailureOpen}
+        onRetry={() => saveProjectRef.current()}
+        onSaveAs={() => handleSaveProjectAs().catch((err: unknown) => setSaveFailure(errorMessage(err)))}
+        onClose={() => setSaveFailureOpen(false)}
+      />
 
       <MissingBinariesBanner
         missing={missingBinaries}

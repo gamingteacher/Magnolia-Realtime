@@ -11,14 +11,14 @@
  *     merged into branches (see word-tree.ts).
  */
 import { useState, useMemo, useCallback, useRef } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs } from '../../models/types'
+import type { AnalysisInitData } from '../../models/types'
 import { Icon, faWholeWord } from '../Icon'
 import {
   emptyDocumentFilter,
   type DocumentFilterState
 } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
-import { toCsv, resolveFilteredSources, applySurveyCellScope } from './analysis-helpers'
+import { toCsv, filteredSourcesOf, applySurveyCellScope, cellScopeOf } from './analysis-helpers'
 import { stopWordsText } from './stop-words'
 import { StopWordsPicker } from './StopWordsPicker'
 import {
@@ -55,6 +55,8 @@ import { useThemeSvgColors, SVG_FONT_FAMILY } from '../../utils/use-theme-svg-co
 import { buildPhraseNetwork, layoutPhraseNetwork, linkTitle, neighbours, LABEL_GAP, type NetworkLayout } from './phrase-network'
 import { useTranslation } from 'react-i18next'
 import { formatPercent, formatFixed, formatNumber, currentLanguage } from '../../i18n'
+import type { CellScope } from '../../utils/narrow-query'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
 
 export type CombinationsView = 'phrases' | 'associations' | 'tree'
 /** How Phrases are shown. */
@@ -259,10 +261,12 @@ const tdStyle: React.CSSProperties = { padding: '2px 6px', borderBottom: '1px so
 
 export function WordCombinations({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
-  const initial = useMemo((): WordCombinationsConfig => {
+  const phraseGrid = useGridKeyboard(t('tools.wordCombinations.label'))
+  const wordGrid = useGridKeyboard(t('tools.wordCombinations.label'))
+  const [initial] = useState((): WordCombinationsConfig => {
     const { guid: _guid, name: _name, ...saved } = savedConfig ?? { guid: '', name: '' }
     return { ...defaultCombinationsConfig(), ...saved }
-  }, [])
+  })
   const [docFilter, setDocFilter] = useState<DocumentFilterState>(initial.docFilter)
   const [textSource, setTextSource] = useState<TextSource>(initial.textSource)
   const [codeGuids, setCodeGuids] = useState<string[]>(initial.codeGuids)
@@ -313,7 +317,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
   const codeSets = useCodeSets(data.codes, codeGuids, includeSubcodes)
@@ -363,16 +367,13 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
   // Searches run in the same documents, survey questions and (when
   // counting coded passages) codes as the analysis, or inside the chosen
   // queries' results, which carry their own documents.
-  const surveyScope = useCallback((): SurveyCellScopeArgs | undefined => (
-    !byQuery && (docFilter.questionScope?.length || docFilter.respondentScope?.length)
-      ? { questionScope: docFilter.questionScope, respondentScope: docFilter.respondentScope }
-      : undefined
-  ), [docFilter, byQuery])
+  // Counting within saved queries' results, those queries are the limit.
+  const surveyScope = useCallback((): CellScope | undefined => (byQuery ? undefined : cellScopeOf(docFilter)), [docFilter, byQuery])
   const queryCodes = useCallback((): WordQueryCodes | undefined => (
     coded ? { codeGuids: [...codeSets.keys()], includeSubcodes } : undefined
   ), [coded, codeSets, includeSubcodes])
-  const searchSources = byQuery ? [] : filteredSourceGuids
-  const withinGuids = byQuery ? [...queryRuns.keys()] : undefined
+  const searchSources = useMemo(() => (byQuery ? [] : filteredSourceGuids), [byQuery, filteredSourceGuids])
+  const withinGuids = useMemo(() => (byQuery ? [...queryRuns.keys()] : undefined), [byQuery, queryRuns])
 
   const searchFor = useCallback((text: string) => {
     window.api.sendAnalysisAction('run-word-query', text, searchSources, surveyScope(), queryCodes(), withinGuids)
@@ -401,7 +402,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
       ]
       window.api.exportCsv(toCsv(rows), `word-combinations-${focus}.csv`)
     }
-  }, [view, phrases, associations, tree, focus])
+  }, [view, associations, t, phrases, tree, focus])
 
   const handleExportSvg = useCallback(() => {
     if (networkShown) {
@@ -539,7 +540,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
           <div className="analysis-section" style={{ flex: 1 }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>{t('analysis.onlyTheseWords')}</div>
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>{t('combos.onlyHint')}</div>
-            <textarea
+            <textarea aria-label={t('analysis.onlyTheseWords')}
               value={includeWords}
               onChange={(e) => setIncludeWords(e.target.value)}
               placeholder={t('analysis.wordsPlaceholder')}
@@ -550,7 +551,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>{t('analysis.leaveOutWords')}</div>
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>{t('combos.leaveOutHint')}</div>
             <StopWordsPicker value={excludeWords} onChange={setExcludeWords} />
-            <textarea
+            <textarea aria-label={t('analysis.leaveOutWords')}
               value={excludeWords}
               onChange={(e) => setExcludeWords(e.target.value)}
               style={{ width: '100%', height: 60, resize: 'vertical' }}
@@ -651,7 +652,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
                   {t('combos.phraseCount', { count: phrases.length })}{phrases.length > PHRASE_ROWS ? ` ${t('combos.showingTop', { n: PHRASE_ROWS })}` : ''}
                 </div>
                 <div style={{ maxHeight: 420, overflowY: 'auto' }}>
-                  <table style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%', maxWidth: 520 }}>
+                  <table {...phraseGrid} style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%', maxWidth: 520 }}>
                     <thead>
                       <tr>
                         <th style={thStyle}>{t('combos.phrase')}</th>
@@ -660,7 +661,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
                     </thead>
                     <tbody>
                       {phrases.slice(0, PHRASE_ROWS).map(({ phrase, count }) => (
-                        <tr key={phrase} onClick={() => searchFor(phrase)} style={{ cursor: 'pointer' }} title={t('words.search', { word: phrase })}>
+                        <tr {...gridCell()} key={phrase} onClick={() => searchFor(phrase)} style={{ cursor: 'pointer' }} title={t('words.search', { word: phrase })}>
                           <td style={tdStyle}>{phrase}</td>
                           <td style={{ ...tdStyle, textAlign: 'end' }}>{formatNumber(count)}</td>
                         </tr>
@@ -699,7 +700,7 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
                 {t('combos.appearsInSentences', { word: focus, n: associations.focusSentences, count: associations.sentences })}
               </div>
               <div style={{ maxHeight: 420, overflowY: 'auto', maxWidth: 520 }}>
-                <table style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%' }}>
+                <table {...wordGrid} style={{ borderCollapse: 'collapse', fontSize: 11, width: '100%' }}>
                   <thead>
                     <tr>
                       <th style={thStyle}>{t('words.word')}</th>
@@ -710,9 +711,9 @@ export function WordCombinations({ data: propData, savedConfig, inTab }: Props) 
                   </thead>
                   <tbody>
                     {associations.rows.slice(0, ASSOCIATION_ROWS).map((r) => (
-                      <tr key={r.word} onClick={() => searchSentences(r.word)} style={{ cursor: 'pointer' }} title={t('combos.findSentences', { a: focus, b: r.word })}>
+                      <tr {...gridCell()} key={r.word} onClick={() => searchSentences(r.word)} style={{ cursor: 'pointer' }} title={t('combos.findSentences', { a: focus, b: r.word })}>
                         <td style={tdStyle}>{r.word}</td>
-                        <td style={{ ...tdStyle, textAlign: 'end' }}>{r.together}</td>
+                        <td style={{ ...tdStyle, textAlign: 'end' }}>{formatNumber(r.together)}</td>
                         <td style={{ ...tdStyle, textAlign: 'end' }}>{formatPercent(r.share * 100)}</td>
                         <td style={{ ...tdStyle, textAlign: 'end', color: r.g2 < 3.84 ? 'var(--text-muted)' : undefined }}>{formatFixed(r.g2, 1)}</td>
                       </tr>

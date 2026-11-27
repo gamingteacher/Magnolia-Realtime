@@ -1,14 +1,12 @@
 import { useState, useMemo, useCallback, useRef } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs, SurveyEntityRef } from '../../models/types'
+import { flushSync } from 'react-dom'
+import { useVerticalView } from '../../utils/use-column-window'
+import type { AnalysisInitData, SurveyEntityRef } from '../../models/types'
 import { Icon, faBarsStaggered } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
-import {
-  emptyDocumentFilter,
-  type DocumentFilterState
-} from '../DocumentSelector/DocumentSelector'
+import { type DocumentFilterState } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
 import { documentFilterFromConfig } from './documents-filter'
-import { truncate, toCsv, resolveFilteredSources, applySurveyCellScope } from './analysis-helpers'
+import { truncate, filteredSourcesOf, applySurveyCellScope, cellScopeOf, contentLength } from './analysis-helpers'
 import { generateGuid } from '../../utils/guid'
 import {
   type GroupByEntry,
@@ -32,6 +30,9 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { useThemeSvgColors, SVG_FONT_FAMILY } from '../../utils/use-theme-svg-colors'
 import { useTranslation } from 'react-i18next'
 import { formatPercent } from '../../i18n'
+import { isCodeDrag, draggedCodeGuids } from '../../utils/code-drag'
+import type { CellScope } from '../../utils/narrow-query'
+import { keyActivate, dropZone } from '../../utils/key-activate'
 
 interface Props {
   data: AnalysisInitData
@@ -53,22 +54,7 @@ interface Props {
   }
 }
 
-function parseDraggedCodes(e: React.DragEvent): string[] {
-  const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-  const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-  try {
-    let codes: { guid: string }[]
-    if (multiJson) codes = JSON.parse(multiJson)
-    else if (singleJson) codes = [JSON.parse(singleJson)]
-    else return []
-    return codes.map((c) => c.guid)
-  } catch { return [] }
-}
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  return e.dataTransfer.types.includes('application/x-magnolia-code') ||
-    e.dataTransfer.types.includes('application/x-magnolia-codes')
-}
 
 /** Build a color stripe for a single document showing code positions along a normalized line. */
 interface CodeSegment {
@@ -152,9 +138,7 @@ function buildSegments(
     return segments
   }
 
-  const content = data.sourceContents[sourceGuid]
-  if (!content) return []
-  const totalCp = Array.from(content).length
+  const totalCp = contentLength(data, sourceGuid)
   if (totalCp === 0) return []
 
   for (const sel of sels) {
@@ -203,11 +187,11 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
     () => ({ codeGuids, docFilter, groupBy }),
     [codeGuids, docFilter, groupBy]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     codeGuids: savedConfig?.codeGuids ?? [],
     docFilter: documentFilterFromConfig(savedConfig),
     groupBy: savedConfig?.groupBy ?? migrateLegacyGroupBy(savedConfig?.groupByTags),
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -217,7 +201,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
 
@@ -225,14 +209,10 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
   // against the same subset: the survey questions and respondents
   // chosen in From these documents plus, for a
   // respondent / tagged row, that row's narrowing.
-  const surveyScope = useCallback((row?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): SurveyCellScopeArgs | undefined => {
-    const s: SurveyCellScopeArgs = {}
-    if (docFilter.questionScope?.length) s.questionScope = docFilter.questionScope
-    if (docFilter.respondentScope?.length) s.respondentScope = docFilter.respondentScope
-    if (row?.respondentRef) s.respondentScope = [row.respondentRef]
-    if (row?.tagScopeGuids?.length) s.tagGuids = row.tagScopeGuids
-    return s.questionScope || s.respondentScope || s.tagGuids ? s : undefined
-  }, [docFilter.questionScope, docFilter.respondentScope])
+  const surveyScope = useCallback(
+    (col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): CellScope | undefined => cellScopeOf(docFilter, col),
+    [docFilter]
+  )
 
   // Auto-add a Group-by chip for each survey and notebook in scope.
   const dismissAutoGroup = useAutoGroupBy(filteredSourceGuids, data, savedConfig, setGroupBy)
@@ -302,8 +282,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
           sourceLengths.push(layout.total)
           totalCp += layout.total
         } else {
-          const content = data.sourceContents[sg]
-          const len = content ? Array.from(content).length : 0
+          const len = contentLength(data, sg)
           layouts.push(null)
           sourceLengths.push(len)
           totalCp += len
@@ -354,7 +333,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDropOver(false)
-    const guids = parseDraggedCodes(e)
+    const guids = draggedCodeGuids(e)
     if (guids.length > 0) {
       setCodeGuids((prev) => {
         const existing = new Set(prev)
@@ -374,7 +353,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
     dismissAutoGroup(entry)
     const key = groupByKey(entry)
     setGroupBy((p) => p.filter((e) => groupByKey(e) !== key))
-  }, [])
+  }, [dismissAutoGroup])
 
   const handleRename = useCallback((newName: string) => {
     setAnalysisName(newName)
@@ -415,6 +394,21 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
   const stripeW = 600
   const svgW = groupLabelW + labelW + stripeW + 20
   const svgH = rows.length > 0 ? 10 + rows.length * (stripeH + rowGap) + 6 : 60
+
+  // Only the rows in view are drawn (a survey's respondents can be a
+  // thousand rows), except while the chart is exported.
+  const [drawAllRows, setDrawAllRows] = useState(false)
+  const windowed = rows.length > 100 && !drawAllRows
+  const vview = useVerticalView(svgRef, rows.length > 100)
+  const pitch = stripeH + rowGap
+  const firstRow = windowed ? Math.max(0, Math.floor((vview.view.top - vview.margin - 10) / pitch)) : 0
+  const lastRow = windowed ? Math.min(rows.length, Math.ceil((vview.view.bottom + vview.margin - 10) / pitch)) : rows.length
+  // Each category/folder band's label, drawn while any of the band shows.
+  const bands = useMemo(() => {
+    const out: { ri: number; span: number; label: string }[] = []
+    rowLayout.forEach((l, ri) => { if (l.isGroupStart && l.groupLabel !== null) out.push({ ri, span: l.groupSpan, label: l.groupLabel }) })
+    return out
+  }, [rowLayout])
 
   const handleExportSvg = useCallback(() => {
     if (!svgRef.current) return
@@ -479,7 +473,10 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
     }
 
     const totalH = legendH + svgH
+    // Every row, not just those in view.
+    flushSync(() => setDrawAllRows(true))
     const chartHtml = svgRef.current.outerHTML
+    setDrawAllRows(false)
     const combined = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${totalH}" viewBox="0 0 ${svgW} ${totalH}"><rect width="${svgW}" height="${totalH}" fill="#ffffff"/>${legendParts.join('')}<g transform="translate(0, ${legendH})">${chartHtml}</g></svg>`
 
     window.api.exportSvg(combined, 'code-orders.svg')
@@ -560,6 +557,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
             }
           }}
           onDragLeave={() => setTagDropOver(false)}
+          {...dropZone(t('analysis.groupedBy'))}
           onDrop={handleTagDrop}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: groupBy.length > 0 ? 8 : 0, position: 'relative', zIndex: 1 }}>
@@ -598,6 +596,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
             }
           }}
           onDragLeave={() => setDropOver(false)}
+          {...dropZone(t('analysis.results'))}
           onDrop={handleDrop}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, position: 'relative', zIndex: 1 }}>
@@ -616,7 +615,7 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
                   <span key={guid} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: 'var(--radius-sm)' }}>
                     <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: info?.color || '#888' }} />
                     {info?.name || guid}
-                    <span onClick={() => setCodeGuids((p) => p.filter((g) => g !== guid))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>&times;</span>
+                    <span {...keyActivate({ label: t('common.remove') })} onClick={() => setCodeGuids((p) => p.filter((g) => g !== guid))} style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>&times;</span>
                   </span>
                 )
               })}
@@ -632,43 +631,39 @@ export function CodeOrders({ data: propData, savedConfig, inTab }: Props) {
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <svg ref={svgRef} width={svgW} height={svgH} style={{ background: 'var(--bg-primary)', borderRadius: 'var(--radius-sm)', display: 'block' }}>
-                {rows.map((row, ri) => {
+                {hasGroupedHeader && bands.filter((b) => b.ri < lastRow && b.ri + b.span > firstRow).map((b) => {
+                  const y = 10 + b.ri * pitch
+                  const bandTotalH = b.span * stripeH + (b.span - 1) * rowGap
+                  return (
+                    <g key={'band-' + b.ri}>
+                      <text
+                        x={4}
+                        y={y + bandTotalH / 2 + 3}
+                        fontSize={10}
+                        fontWeight={700}
+                        fontFamily={SVG_FONT_FAMILY}
+                        fill={themeColors.textSecondary}
+                        style={{ dominantBaseline: 'middle' } as any}
+                      >
+                        {truncate(b.label, 12)}
+                      </text>
+                      <line
+                        x1={groupLabelW - 4}
+                        y1={y - 2}
+                        x2={groupLabelW - 4}
+                        y2={y + bandTotalH + 2}
+                        stroke={themeColors.borderColor}
+                        strokeWidth={1}
+                      />
+                    </g>
+                  )
+                })}
+                {rows.slice(firstRow, lastRow).map((row, k) => {
+                  const ri = firstRow + k
                   const segments = rowSegments[ri]
                   const y = 10 + ri * (stripeH + rowGap)
-                  const layout = rowLayout[ri]
-                  // Show the category/folder name once per band, on the
-                  // first row of the band, vertically centred across all
-                  // its rows. A faint vertical rule on the right edge
-                  // visually ties the band's rows together.
-                  const showGroupLabel = hasGroupedHeader && layout?.isGroupStart && layout.groupLabel !== null
-                  const bandTotalH = layout ? layout.groupSpan * stripeH + (layout.groupSpan - 1) * rowGap : stripeH
-
                   return (
                     <g key={row.id}>
-                      {showGroupLabel && (
-                        <>
-                          <text
-                            x={4}
-                            y={y + bandTotalH / 2 + 3}
-                            fontSize={10}
-                            fontWeight={700}
-                            fontFamily={SVG_FONT_FAMILY}
-                            fill={themeColors.textSecondary}
-                            style={{ dominantBaseline: 'middle' } as any}
-                          >
-                            {truncate(layout!.groupLabel!, 12)}
-                          </text>
-                          <line
-                            x1={groupLabelW - 4}
-                            y1={y - 2}
-                            x2={groupLabelW - 4}
-                            y2={y + bandTotalH + 2}
-                            stroke={themeColors.borderColor}
-                            strokeWidth={1}
-                          />
-                        </>
-                      )}
-
                       {/* Document label */}
                       <text
                         x={groupLabelW + 4}

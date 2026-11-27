@@ -53,6 +53,7 @@ import { toCsv } from '../analysis-helpers'
 import { descendantFolderGuids } from '../group-by'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../../i18n'
+import { draggedCodeGuids, isCodeDrag } from '../../../utils/code-drag'
 import {
   OPEN_PROJECT_ID,
   matchDocuments,
@@ -79,6 +80,7 @@ import {
   exportRows,
   type IntercoderSnapshot
 } from './intercoder-tables'
+import { keyActivate, dropZone } from '../../../utils/key-activate'
 
 export interface IntercoderConfig {
   /** Coders' project files in order; OPEN_PROJECT_ID for the open one. */
@@ -116,10 +118,6 @@ function isDocDrag(e: React.DragEvent): boolean {
   return types.includes('application/x-magnolia-docs') || types.includes('application/x-magnolia-folder')
 }
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  const types = e.dataTransfer.types
-  return types.includes('application/x-magnolia-code') || types.includes('application/x-magnolia-codes')
-}
 
 /** Document guids from a Document Browser drag: the selected documents,
  *  or every document in a folder and its subfolders. */
@@ -136,14 +134,6 @@ function parseDocDrop(e: React.DragEvent): string[] {
   } catch { return [] }
 }
 
-function parseCodeDrop(e: React.DragEvent): string[] {
-  try {
-    const multi = e.dataTransfer.getData('application/x-magnolia-codes')
-    const single = e.dataTransfer.getData('application/x-magnolia-code')
-    const codes = (multi ? JSON.parse(multi) : single ? [JSON.parse(single)] : []) as { guid?: string }[]
-    return codes.map((c) => c.guid).filter((g): g is string => typeof g === 'string')
-  } catch { return [] }
-}
 
 /** Drag-over / leave / drop handlers for a pane that accepts `accepts`
  *  drags, lighting it while one is over it. Drops are stopped here so a
@@ -215,6 +205,8 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
   const storeCodes = useCodeStore((s) => s.codes)
   const userName = usePreferencesStore((s) => s.userName)
   const projectPath = useProjectStore((s) => s.filePath)
+  // openProjectCoder reads the stores itself; these say when it must again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const openCoder = useMemo(() => openProjectCoder(), [docSources, docContents, storeCodes, userName, projectPath])
 
   useEffect(() => {
@@ -298,7 +290,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
     if (fresh.length) setDocGuids((prev) => appendNew(prev, fresh))
   })
   const codeDrop = dropHandlers(isCodeDrag, (o) => setDropOver(o ? 'codes' : null), (e) => {
-    const fresh = parseCodeDrop(e)
+    const fresh = draggedCodeGuids(e)
     if (fresh.length) setCodeGuids((prev) => appendNew(prev, fresh))
   })
 
@@ -363,14 +355,14 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
   const nameRef = useRef(analysisName)
 
   const currentConfig = useMemo(() => ({ paths, docGuids, codeGuids, measure, view, threshold }), [paths, docGuids, codeGuids, measure, view, threshold])
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     paths: savedConfig?.paths ?? [OPEN_PROJECT_ID],
     docGuids: savedConfig?.docGuids ?? [],
     codeGuids: savedConfig?.codeGuids ?? [],
     measure: savedConfig?.measure ?? 'characters',
     view: savedConfig?.view ?? 'pairs',
     threshold: savedConfig?.threshold ?? DEFAULT_THRESHOLD
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const persistMountRef = useRef(true)
@@ -378,7 +370,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
     if (persistMountRef.current) { persistMountRef.current = false; return }
     const tabId = inTab?.tabId
     if (tabId) useAnalysisTabsStore.getState().setConfig(tabId, { ...currentConfig, snapshot: savedSnapshot })
-  }, [currentConfig, inTab?.tabId])
+  }, [currentConfig, inTab?.tabId, savedSnapshot])
 
   const handleSave = useCallback((name: string) => {
     setAnalysisName(name)
@@ -473,12 +465,12 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
   }, [poppedOut, windowData])
   useEffect(() => {
     if (!poppedOut) return
-    const stopActions = window.api.onIntercoderResultsAction((action, payload) => {
-      if (action === 'view') setView(payload as ResultsView)
-      else if (action === 'measure') setMeasure(payload as Measure)
-      else if (action === 'threshold') setThreshold(payload as number)
-      else if (action === 'toggle-expanded') toggleExpanded(payload as string)
-      else if (action === 'drill') setDrill(payload as Drill | null)
+    const stopActions = window.api.onIntercoderResultsAction(({ action, payload }) => {
+      if (action === 'view') setView(payload)
+      else if (action === 'measure') setMeasure(payload)
+      else if (action === 'threshold') setThreshold(payload)
+      else if (action === 'toggle-expanded') toggleExpanded(payload)
+      else if (action === 'drill') setDrill(payload)
     })
     // Closed (or popped back in) from the window itself.
     const stopClosed = window.api.onIntercoderResultsClosed(() => setPoppedOut(false))
@@ -605,7 +597,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
                       {t('intercoder.locate')}
                     </button>
                   )}
-                  <span onClick={() => removePath(p)} title={t('intercoder.removeProject')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 10 }} /></span>
+                  <span {...keyActivate({ label: t('intercoder.removeProject') })} onClick={() => removePath(p)} title={t('intercoder.removeProject')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 10 }} /></span>
                 </div>
               )
             })}
@@ -631,6 +623,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
               return (
                 <div
                   key={d.key}
+                  {...keyActivate({ pressed: isFocus })}
                   style={{ ...rowStyle, background: isFocus ? 'color-mix(in srgb, var(--accent) 14%, transparent)' : undefined, cursor: 'pointer' }}
                   onClick={() => setFocusDoc(isFocus ? null : d.key)}
                   title={n < 2 ? t('intercoder.docNotShared') : t('intercoder.docInProjects', { count: n, total: coders.length })}
@@ -644,6 +637,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
                   )}
                   {n < coders.length && <span style={countBadge}>{formatNumber(n)}/{formatNumber(coders.length)}</span>}
                   <span
+                    {...keyActivate({ label: t('intercoder.removeDocument') })}
                     onClick={(e) => { e.stopPropagation(); removeDoc(d); if (isFocus) setFocusDoc(null) }}
                     title={t('intercoder.removeDocument')}
                     style={xStyle}
@@ -672,7 +666,7 @@ export function IntercoderAgreement({ savedConfig, inTab }: Props) {
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color || '#888', flexShrink: 0 }} />
                   <span style={{ ...ellipsis, flex: 1 }}>{c.name}</span>
                   {n < coders.length && <span style={countBadge} title={t('intercoder.codeInProjects', { count: n, total: coders.length })}>{formatNumber(n)}/{formatNumber(coders.length)}</span>}
-                  <span onClick={() => removeCode(c)} title={t('intercoder.removeCode')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 10 }} /></span>
+                  <span {...keyActivate({ label: t('intercoder.removeCode') })} onClick={() => removeCode(c)} title={t('intercoder.removeCode')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 10 }} /></span>
                 </div>
               )
             })}
@@ -730,6 +724,7 @@ function Pane({ title, step, actions, children, dropOver, onDragOver, onDragLeav
     <div
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
+      {...dropZone(title)}
       onDrop={onDrop}
       style={{
         position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0,

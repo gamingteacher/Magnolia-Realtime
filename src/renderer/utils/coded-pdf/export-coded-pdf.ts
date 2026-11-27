@@ -13,8 +13,10 @@ import { formatTimestamp } from '../timestamp-parser'
 import { buildCellText } from '../survey/cell-text'
 import { base64ToBytes } from '../../platform/pdf-text'
 import { joinPageText, pageTextContent } from '../pdf-page-text'
+import { drawnText } from '../pdf-text-map'
 import { sourceTypeFromFilename } from '../format-registry'
 import { noteData } from '../notes'
+import { loadPdfjs, pdfParams } from '../pdfjs'
 import {
   CODED_PDF_CSS,
   DEFAULT_CODE_COLOUR,
@@ -118,25 +120,25 @@ async function loadPdfBytes(source: TextSource): Promise<Uint8Array> {
 }
 
 async function pdfBody(source: TextSource, lookup: Map<string, CodeRef>, wide: boolean): Promise<string> {
-  const pdfjsLib = await import('pdfjs-dist')
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url).href
-  const doc = await pdfjsLib.getDocument({
-    data: await loadPdfBytes(source),
-    standardFontDataUrl: new URL('pdfjs-dist/standard_fonts/', import.meta.url).href,
-    cMapUrl: new URL('pdfjs-dist/cmaps/', import.meta.url).href,
-    cMapPacked: true
-  }).promise
+  const pdfjsLib = await loadPdfjs()
+  const doc = await pdfjsLib.getDocument(pdfParams(await loadPdfBytes(source))).promise
 
+  // Highlights go on the text as pdf.js draws it, which can differ from
+  // the PDF's text the passages are positions in (utils/pdf-text-map.ts).
+  const { map, pageOffsets: drawnPageOffsets } = drawnText(source.guid, source.formatData?.pdfPageOffsets ?? [])
   const textSels = source.selections
     .filter((s) => !s.pdfRegion)
-    .map((s) => ({ sel: s, codes: codesOf(s, lookup) }))
+    .map((s) => ({
+      sel: { ...s, startPosition: map.toView(s.startPosition, 'start'), endPosition: map.toView(s.endPosition, 'end') },
+      codes: codesOf(s, lookup)
+    }))
     .filter((s) => s.codes.length > 0 && s.sel.endPosition > s.sel.startPosition)
   const figures: string[] = []
   const canvas = document.createElement('canvas')
   try {
     // Page text offsets: the stored ones the viewer uses, else as
     // pdf-text.ts counts them (each page's text, then one separator).
-    const storedOffsets: number[] = source.formatData?.pdfPageOffsets ?? []
+    const storedOffsets: number[] = drawnPageOffsets
     let pageOffset = 0
     for (let p = 1; p <= doc.numPages; p++) {
       if (storedOffsets.length > 0) pageOffset = storedOffsets[p - 1] ?? pageOffset
@@ -337,7 +339,7 @@ export async function exportDocumentPdf(source: TextSource, content: string, wit
     return await exportPdfWithHeader(html, fileName, withCodes ? t('codedPdf.dialogTitle') : undefined)
   } catch (e) {
     console.error('PDF export failed:', e)
-    window.alert(t('codedPdf.failed', { detail: e instanceof Error ? e.message : String(e) }))
+    void window.api.showMessage(t('codedPdf.failed', { detail: e instanceof Error ? e.message : String(e) }), 'error')
     return null
   }
 }
@@ -393,7 +395,7 @@ export async function exportNotebookPdf(
     return await exportPdfWithHeader(html, fileName, withCodes ? t('codedPdf.dialogTitle') : undefined)
   } catch (e) {
     console.error('Notebook PDF export failed:', e)
-    window.alert(t('codedPdf.failed', { detail: e instanceof Error ? e.message : String(e) }))
+    void window.api.showMessage(t('codedPdf.failed', { detail: e instanceof Error ? e.message : String(e) }), 'error')
     return null
   }
 }

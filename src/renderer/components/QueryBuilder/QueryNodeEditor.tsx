@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
-import type { CodeCondition } from '../../models/types'
+import type { CodeCondition, QueryGraphConn, QueryGraphLayout, QueryGraphLogicalOp, QueryGraphNode, QueryGraphNodeKind } from '../../models/types'
 import { validateCondition } from '../../utils/query-validate'
 import { Icon, faExclamationTriangle, faCircle, faXmark } from '../Icon'
 import { PaletteGroup, PaletteDivider, PaletteButton } from '../NodePalette'
@@ -7,45 +7,17 @@ import { modKey, altClickHint } from '../../utils/platform'
 import { useTranslation } from 'react-i18next'
 import { t } from '../../i18n'
 import { isLetterKey } from '../../utils/keys'
+import { draggedCodes, isCodeDrag } from '../../utils/code-drag'
+import { dropZone } from '../../utils/key-activate'
 
 /* ═══════════════════════════════════════════════════
    Types
    ═══════════════════════════════════════════════════ */
 
-type NodeKind = 'code' | 'any' | 'text' | 'logical' | 'overlap' | 'inside' | 'outside' | 'before' | 'followedBy' | 'sameSentence' | 'result'
-
-type LogicalOp = 'and' | 'or' | 'not' | 'xor'
-
-interface GNode {
-  id: string
-  kind: NodeKind
-  x: number
-  y: number
-  codeGuid?: string
-  codeName?: string
-  codeColor?: string
-  includeSubcodes?: boolean
-  searchText?: string
-  caseSensitive?: boolean
-  wholeWord?: boolean
-  /** Text node: find the sentences the text occurs in. */
-  sentences?: boolean
-  /** For logical nodes: the single operator type */
-  logicalOp?: LogicalOp
-  /** @deprecated — old multi-op array, migrated to logicalOp on load */
-  logicalOps?: (LogicalOp | undefined)[]
-  /** For multi-input operators (and/or): how many input slots */
-  inputCount?: number
-  /** Inline NOT toggle — wraps this node's condition in { type: 'not' } */
-  isNegated?: boolean
-}
-
-interface GConn {
-  id: string
-  from: string
-  to: string
-  toPort: number
-}
+type NodeKind = QueryGraphNodeKind
+type LogicalOp = QueryGraphLogicalOp
+type GNode = QueryGraphNode
+type GConn = QueryGraphConn
 
 type DragState =
   | null
@@ -87,13 +59,6 @@ const KIND_COLOR: Record<NodeKind, string> = {
 /** A node kind's name (queryBuilder.kind.<kind>); code nodes show their code instead. */
 const kindLabel = (kind: NodeKind): string => (kind === 'code' ? '' : t(`queryBuilder.kind.${kind}`))
 
-const LOGICAL_OP_LABEL: Record<LogicalOp, string> = {
-  and: 'AND',
-  or: 'OR',
-  not: 'NOT',
-  xor: 'XOR'
-}
-
 const LOGICAL_OP_COLOR: Record<LogicalOp, string> = {
   and: '#6366f1',
   or: '#10b981',
@@ -102,6 +67,14 @@ const LOGICAL_OP_COLOR: Record<LogicalOp, string> = {
 }
 
 const logicalOpTooltip = (op: LogicalOp): string => t(`queryBuilder.op.${op}`)
+
+/** A box's name, as it reads on the canvas (for menus and screen readers). */
+function nodeName(n: GNode): string {
+  if (n.kind === 'code') return n.codeName || t('queryBuilder.code')
+  if (n.kind === 'text') return n.searchText ? `${kindLabel('text')} "${n.searchText}"` : kindLabel('text')
+  if (n.kind === 'logical' && n.logicalOp) return `${kindLabel('logical')} ${n.logicalOp.toUpperCase()}`
+  return kindLabel(n.kind)
+}
 
 /** How many input slots each operator accepts */
 const LOGICAL_OP_SLOTS: Record<LogicalOp, { min: number; max: number }> = {
@@ -566,15 +539,18 @@ function conditionToGraph(
 
 interface Props {
   onChange: (condition: CodeCondition | null) => void
-  onGraphChange?: (graph: { nodes: any[]; conns: any[] }) => void
+  onGraphChange?: (graph: QueryGraphLayout) => void
   initialCondition?: CodeCondition
-  initialGraphLayout?: { nodes: any[]; conns: any[] }
+  initialGraphLayout?: QueryGraphLayout
   codes?: CodeInfo[]
 }
 
 export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, initialGraphLayout, codes }: Props) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // A box's menu (right-click or Shift+F10): connect, disconnect, delete.
+  const [nodeMenu, setNodeMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const wireRef = useRef<SVGPathElement>(null)
 
   // Build initial graph ONCE so node IDs in conns match the node IDs in nodes
@@ -617,7 +593,6 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const panRef = useRef(pan)
   panRef.current = pan
-  const [showRecentre, setShowRecentre] = useState(false)
 
   const dragRef = useRef<DragState>(null)
   const nodesRef = useRef(nodes)
@@ -743,6 +718,10 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
       // Exclude contentEditable too (TipTap editors), else this window
       // handler steals Delete/Backspace from rich-text editing.
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) return
+      // Only while the keyboard is in the Query Builder (not, say, in the
+      // Code Browser beside it, whose keys these are then).
+      const active = document.activeElement
+      if (active && active !== document.body && !rootRef.current?.contains(active)) return
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
         doDelete()
@@ -770,7 +749,6 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
       e.preventDefault()
       setPan((p) => {
         const next = clampPan(p.x - e.deltaX, p.y - e.deltaY, nodesRef.current, el, nodeW, nodeH)
-        if (next.x !== p.x || next.y !== p.y) setShowRecentre(true)
         return next
       })
     }
@@ -781,7 +759,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
   const handleCentre = useCallback(() => {
     const ns = nodesRef.current
     const el = canvasRef.current
-    if (ns.length === 0 || !el) { setPan({ x: 0, y: 0 }); setShowRecentre(false); return }
+    if (ns.length === 0 || !el) { setPan({ x: 0, y: 0 }); return }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
     for (const n of ns) {
       minX = Math.min(minX, n.x)
@@ -800,7 +778,6 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
       const cx = (minX + maxX) / 2
       setPan({ x: el.clientWidth / 2 - cx, y: el.clientHeight / 2 - cy })
     }
-    setShowRecentre(false)
   }, [])
 
   // Auto-centre the canvas on the loaded graph the first time the
@@ -814,10 +791,19 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
   }, [])
 
   /* --- notify parent --- */
+  // The parent's callbacks, latest: the effect below reports the query
+  // when the graph (or the codes it names) changes, not whenever the parent
+  // re-renders with fresh callbacks.
+  const onChangeRef = useRef(onChange)
+  const onGraphChangeRef = useRef(onGraphChange)
   useEffect(() => {
-    onChange(graphToCondition(nodes, conns, codes))
-    onGraphChange?.({ nodes, conns })
-  }, [nodes, conns])
+    onChangeRef.current = onChange
+    onGraphChangeRef.current = onGraphChange
+  })
+  useEffect(() => {
+    onChangeRef.current(graphToCondition(nodes, conns, codes))
+    onGraphChangeRef.current?.({ nodes, conns })
+  }, [nodes, conns, codes])
 
   /*
    * Document-level mousemove/mouseup for reliable drag tracking.
@@ -1053,18 +1039,11 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       // Drop code node(s) — check for multi-code first
-      const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-      const codeJson = e.dataTransfer.getData('application/x-magnolia-code')
-      if (multiJson || codeJson) {
+      if (isCodeDrag(e)) {
         e.preventDefault()
         try {
           const [mx, my] = cpos(e)
-          let codeList: { guid: string; name: string; color?: string }[]
-          if (multiJson) {
-            codeList = JSON.parse(multiJson)
-          } else {
-            codeList = [JSON.parse(codeJson)]
-          }
+          const codeList = draggedCodes<{ guid: string; name: string; color?: string }>(e)
           setNodes((p) => [
             ...p,
             ...codeList.map((data, i) => ({
@@ -1115,8 +1094,22 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
   const condition = graphToCondition(nodes, conns, codes)
   const validationError = useMemo(() => condition ? validateCondition(condition) : null, [condition])
 
+  /* --- a box's menu --- */
+  useEffect(() => {
+    if (!nodeMenu) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.context-menu')) setNodeMenu(null)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [nodeMenu])
+  const connect = useCallback((fromId: string, toId: string, port: number) => {
+    setConns((p) => [...p.filter((c) => !(c.to === toId && c.toPort === port)), { id: uid(), from: fromId, to: toId, toPort: port }])
+  }, [])
+  const menuNode = nodeMenu ? nodes.find((n) => n.id === nodeMenu.id) : undefined
+
   return (
-    <div>
+    <div ref={rootRef}>
       {/* ── Toolbar ── three labeled groups laid out as columns. The
           label sits above its buttons so each group reads as a unit;
           a thin divider separates them. Buttons inside a group still
@@ -1199,6 +1192,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
       {/* ── Canvas ── */}
       <div
         ref={canvasRef}
+        {...dropZone(t('queryBuilder.canvas'))}
         onClick={canvasClick}
         onMouseDown={canvasMouseDown}
         onDragOver={handleDragOver}
@@ -1330,6 +1324,37 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
             <div
               key={node.id}
               title={kindTooltip(node.kind) || undefined}
+              // From the keyboard: Tab reaches it, the arrows move it (Shift:
+              // further), Delete deletes it, Shift+F10 connects it.
+              tabIndex={0}
+              role="group"
+              data-query-node={node.id}
+              aria-label={nodeName(node)}
+              aria-description={[
+                inConns.length ? t('queryBuilder.takes', { names: inConns.map((c) => nodes.find((n) => n.id === c.from)).filter(Boolean).map((n) => nodeName(n!)).join(', ') }) : '',
+                conns.filter((c) => c.from === node.id).length ? t('queryBuilder.goesTo', { names: conns.filter((c) => c.from === node.id).map((c) => nodes.find((n) => n.id === c.to)).filter(Boolean).map((n) => nodeName(n!)).join(', ') }) : '',
+                t('queryBuilder.boxKeysHint')
+              ].filter(Boolean).join(' ')}
+              onFocus={(e) => {
+                // Keyboard focus selects it (a click selects as it always has).
+                if (e.target !== e.currentTarget || !e.currentTarget.matches(':focus-visible')) return
+                if (!selNodesRef.current.has(node.id)) setSelNodes(new Set([node.id]))
+                setSelConn(null)
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+                if (!d) return
+                e.preventDefault()
+                const step = e.shiftKey ? 50 : 10
+                setNodes((p) => p.map((n) => (n.id === node.id ? { ...n, x: Math.max(0, n.x + d[0] * step), y: Math.max(0, n.y + d[1] * step) } : n)))
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setSelNodes(new Set([node.id]))
+                setNodeMenu({ id: node.id, x: e.clientX, y: e.clientY })
+              }}
               onMouseDown={(e) => nodeDown(e, node.id)}
               onClick={(e) => e.stopPropagation()}
               style={{
@@ -1460,6 +1485,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
                   <input
                     type="text"
                     value={node.searchText || ''}
+                    aria-label={t('queryBuilder.searchTextLabel')}
                     placeholder={t('find.placeholder')}
                     onChange={(e) => {
                       const val = e.target.value
@@ -1585,6 +1611,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
                     {/* Operator selector */}
                     <div style={{ height: SLOT_H, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <select
+                        aria-label={t('queryBuilder.operatorLabel')}
                         value={op || ''}
                         onChange={(e) => {
                           const val = e.target.value as LogicalOp | ''
@@ -1647,7 +1674,9 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
                         >
                           {name || t('queryBuilder.inputN', { n: i + 1 })}
                           {canRemove && (
-                            <span
+                            <button
+                              type="button"
+                              aria-label={t('queryBuilder.removeInputN', { n: i + 1 })}
                               onMouseDown={(ev) => ev.stopPropagation()}
                               onClick={(ev) => {
                                 ev.stopPropagation()
@@ -1668,6 +1697,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
                                 )
                               }}
                               style={{
+                                background: 'transparent', border: 'none', padding: 0, font: 'inherit',
                                 position: 'absolute',
                                 insetInlineEnd: 4,
                                 top: 0,
@@ -1681,7 +1711,7 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
                               title={t('queryBuilder.removeInput')}
                             >
                               <Icon icon={faXmark} />
-                            </span>
+                            </button>
                           )}
                         </div>
                       )
@@ -1962,6 +1992,60 @@ export function QueryNodeEditor({ onChange, onGraphChange, initialCondition, ini
             : <><Icon icon={faCircle} style={{ fontSize: 6, marginInlineEnd: 4 }} />{t('queryBuilder.statusConnect')}</>}
         </span>
       </div>
+
+      {/* A box's menu: what its output can go to, its connections, delete. */}
+      {nodeMenu && menuNode && (() => {
+        const done = () => setNodeMenu(null)
+        const targets = menuNode.kind === 'result' ? [] : nodes.filter((n) => n.id !== menuNode.id && n.kind !== 'code' && !wouldCycle(menuNode.id, n.id, conns))
+        const linked = conns.filter((c) => c.from === menuNode.id || c.to === menuNode.id)
+        return (
+          <div className="context-menu" style={{ left: nodeMenu.x, top: nodeMenu.y, position: 'fixed', zIndex: 1000 }} onClick={(e) => e.stopPropagation()}>
+            {targets.length > 0 && (
+              <div style={{ padding: '4px 14px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>{t('queryBuilder.connectTo')}</div>
+            )}
+            {targets.flatMap((n) => {
+              const slots = inputSlots(n)
+              return Array.from({ length: slots }, (_, i) => {
+                const taken = conns.find((c) => c.to === n.id && c.toPort === i)
+                const takenBy = taken && taken.from !== menuNode.id ? nodes.find((x) => x.id === taken.from) : undefined
+                if (taken && taken.from === menuNode.id) return null
+                return (
+                  <div key={n.id + ':' + i} className="context-menu-item" onClick={() => { connect(menuNode.id, n.id, i); done() }}>
+                    {nodeName(n)}{slots > 1 ? ` — ${t('queryBuilder.inputN', { n: i + 1 })}` : ''}
+                    {takenBy ? ` (${t('queryBuilder.replaces', { name: nodeName(takenBy) })})` : ''}
+                  </div>
+                )
+              })
+            })}
+            {linked.length > 0 && <div className="context-menu-separator" />}
+            {linked.map((c) => {
+              const other = nodes.find((n) => n.id === (c.from === menuNode.id ? c.to : c.from))
+              return (
+                <div key={c.id} className="context-menu-item" onClick={() => { setConns((p) => p.filter((x) => x.id !== c.id)); done() }}>
+                  {t('queryBuilder.disconnectFrom', { name: other ? nodeName(other) : '' })}
+                </div>
+              )
+            })}
+            {menuNode.kind !== 'result' && (
+              <>
+                <div className="context-menu-separator" />
+                <div
+                  className="context-menu-item"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => {
+                    setConns((p) => p.filter((c) => c.from !== menuNode.id && c.to !== menuNode.id))
+                    setNodes((p) => p.filter((n) => n.id !== menuNode.id))
+                    setSelNodes(new Set())
+                    done()
+                  }}
+                >
+                  {t('common.delete')}
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }

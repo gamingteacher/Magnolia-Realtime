@@ -88,7 +88,9 @@
       "github": "Magnolia på GitHub",
       "sponsor": "Spons Magnolia …",
       "aboutCredits": "Fri programvare med åpen kildekode for kvalitativ dataanalyse.",
-      "aboutBuiltWith": "Laget med Tauri, Rust, React, TipTap og PDF.js. Ikoner fra Lucide."
+      "aboutBuiltWith": "Laget med Tauri, Rust, React, TipTap og PDF.js. Ikoner fra Lucide.",
+      "diagnostics": "Diagnoseinformasjon…",
+      "aiAssistance": "KI-assistanse"
     },
     "dialog": {
       "openProject": "Åpne QDPX-prosjekt",
@@ -111,7 +113,14 @@
       "codebookFileName": "Kodebok",
       "importCodebook": "Importer kodebok",
       "qdcCodebook": "REFI-QDA-kodebok",
-      "exportPdf": "Eksporter som PDF"
+      "exportPdf": "Eksporter som PDF",
+      "unsavedTitle": "De siste endringene dine kunne ikke lagres",
+      "unsavedMessage": "De siste endringene i «{{name}}» kunne ikke lagres: {{error}}\n\nHvis du åpner det andre prosjektet nå, går de tapt.",
+      "unsavedMessageClose": "De siste endringene i «{{name}}» kunne ikke lagres: {{error}}\n\nHvis du lukker det nå, går de tapt.",
+      "unsavedLockedBy": "{{name}} har nå kontrollen over prosjektet",
+      "openAnyway": "Åpne likevel",
+      "closeAnyway": "Lukk likevel",
+      "cancel": "Avbryt"
     },
     "import": {
       "legacyDoc": "Eldre Microsoft Word-filer (.doc) støttes ikke. Åpne filen i Word og lagre den som .docx.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 kunne ikke skrive ut dokumentet",
       "pdfTimedOut": "Tidsavbrudd under utskrift til PDF",
       "noWindow": "Kunne ikke opprette utskriftsvindu: {{detail}}",
-      "noPdf": "Utskriften ga ingen PDF: {{detail}}"
+      "noPdf": "Utskriften ga ingen PDF: {{detail}}",
+      "noFilePrinter": "Magnolia lager PDF-er med systemets skriver «Skriv ut til fil» og fant den ikke. Installer systemets GTK-utskriftsstøtte og prøv igjen."
     },
     "core": {
       "stage": {
@@ -181,9 +191,18 @@
         "noText_one": "Nekter å overskrive «{{file}}»: prosjektet har {{count}} dokument, men teksten er ikke lastet inn. Det betyr vanligvis at prosjektet ikke ble helt åpnet, og å lagre nå ville slette teksten i dokumentet. Åpne prosjektet på nytt, og gjenopprett det fra en sikkerhetskopi hvis problemet vedvarer.",
         "noText_other": "Nekter å overskrive «{{file}}»: prosjektet har {{count}} dokumenter, men ingen av tekstene er lastet inn. Det betyr vanligvis at prosjektet ikke ble helt åpnet, og å lagre nå ville slette teksten i dokumentene. Åpne prosjektet på nytt, og gjenopprett det fra en sikkerhetskopi hvis problemet vedvarer.",
         "missingFiles_one": "Nekter å lagre «{{file}}»: innholdet i {{count}} importert dokument ble ikke funnet ({{names}}). Det var ikke i minnet, i den midlertidige hurtigbufferen eller i den eksisterende prosjektfilen, så å lagre nå ville lagre det tomt. Importer dokumentet på nytt og prøv igjen.",
-        "missingFiles_other": "Nekter å lagre «{{file}}»: innholdet i {{count}} importerte dokumenter ble ikke funnet ({{names}}). De var ikke i minnet, i den midlertidige hurtigbufferen eller i den eksisterende prosjektfilen, så å lagre nå ville lagre dem tomme. Importer dokumentene på nytt og prøv igjen."
+        "missingFiles_other": "Nekter å lagre «{{file}}»: innholdet i {{count}} importerte dokumenter ble ikke funnet ({{names}}). De var ikke i minnet, i den midlertidige hurtigbufferen eller i den eksisterende prosjektfilen, så å lagre nå ville lagre dem tomme. Importer dokumentene på nytt og prøv igjen.",
+        "newerFormat": "«{{file}}» ble lagret med en nyere versjon av Magnolia ({{savedBy}}). Denne versjonen kan vise det, men ikke lagre det, slik at ingenting av det den nyere versjonen har lagt til, går tapt. Oppdater Magnolia for å arbeide med dette prosjektet."
       },
-      "typesetFailed": "Magnolia kunne ikke sette opp dette dokumentet som sider. Prøv å lagre det på nytt i programmet det kom fra, eller lagre det som PDF og importer den."
+      "typesetFailed": "Magnolia kunne ikke sette opp dette dokumentet som sider. Prøv å lagre det på nytt i programmet det kom fra, eller lagre det som PDF og importer den.",
+      "save": {
+        "noPermission": "Magnolia har ikke lov til å endre prosjektfilen eller mappen den ligger i. Sjekk at mappen ikke er låst eller skrivebeskyttet, eller lagre en kopi et annet sted.",
+        "diskFull": "Det er ikke nok ledig plass på disken. Frigjør litt plass og prøv igjen.",
+        "notFound": "Finner ikke mappen til prosjektet. Den kan være flyttet eller har fått nytt navn, eller ligge på en disk som ikke er koblet til."
+      },
+      "caseCategory": "Case",
+      "documentDescription": "Beskrivelse av {{name}}",
+      "layoutChanged": "Oppsettet i dokumentet endret seg mens det ble skrevet som PDF. Prøv å importere det på nytt."
     }
   },
   "tools": {
@@ -299,7 +318,9 @@
     "maximise": "Maksimer",
     "restore": "Gjenopprett",
     "close": "Lukk",
-    "groupTeam": "Team"
+    "groupTeam": "Team",
+    "groupAi": "KI",
+    "aiReviewTitle": "Endringene KI-apper har foreslått, til godkjenning eller avvisning"
   },
   "project": {
     "lockedTitle": "{{name}} arbeider med denne filen – ta over eller lag en kopi for å redigere",
@@ -690,7 +711,16 @@
     "exportCodedPdfTitle": "Eksporter dette dokumentet som PDF, med de kodede segmentene uthevet og merket",
     "exportingPdf": "Eksporterer …",
     "exportPdfWithCodes": "Eksporter som PDF med koder",
-    "exportPdfPlain": "Eksporter som PDF"
+    "exportPdfPlain": "Eksporter som PDF",
+    "keyboardHint": "Piltastene beveger seg gjennom teksten, og med Skift merker de den. En kodes snarvei, eller Skift+F10 for menyen, koder så det merkede.",
+    "selectedText": "Merket: {{text}}",
+    "videoKeysHint": "Mellomrom spiller av og setter på pause. I markerer starten på et stykke som skal kodes, og O slutten; deretter koder en kodes snarvei, en ny kode eller innliming av en kode det. Escape fjerner markeringene.",
+    "markedStart": "Start markert ved {{time}}.",
+    "markedStretch": "Markert fra {{start}} til {{end}}.",
+    "markEndBeforeStart": "Slutten må komme etter starten.",
+    "marksCleared": "Markeringer fjernet.",
+    "areaKeysHint": "Enter tegner et område midt på siden. Piltastene flytter det; med Shift endrer de størrelsen, med Alt i mindre steg. Deretter koder en kodes snarvei, Shift+F10, en ny kode eller innliming av en kode det. Escape fjerner det.",
+    "areaAt": "Område på side {{page}}: {{left}} % fra venstre, {{top}} % fra toppen, {{width}} % bredt, {{height}} % høyt."
   },
   "tabs": {
     "untitledMap": "Kart uten navn",
@@ -700,7 +730,8 @@
     "mergeProjects": "Slå sammen prosjekter",
     "unsavedChanges": "Ulagrede endringer",
     "closeTab": "Lukk fanen",
-    "unsavedQuestion": "«{{name}}» har ulagrede endringer. Hva vil du gjøre?"
+    "unsavedQuestion": "«{{name}}» har ulagrede endringer. Hva vil du gjøre?",
+    "openDocuments": "Åpne dokumenter"
   },
   "notes": {
     "untitled": "Notat uten navn",
@@ -856,6 +887,16 @@
     "text_other": "Innholdet ble aldri lagret i .qdpx-filen og kan ikke gjenopprettes fra den. Importer originalene på nytt for å reparere prosjektet – kodene dine beholdes, og neste lagring bygger inn filene permanent.",
     "reimport": "Importer på nytt …",
     "reimporting": "Importerer på nytt …"
+  },
+  "saveFailed": {
+    "title": "Endringene dine blir ikke lagret",
+    "retrying": "Magnolia fortsetter å prøve. Du kan også lagre prosjektet et annet sted.",
+    "tryAgain": "Prøv igjen",
+    "saveAs": "Lagre som …",
+    "saving": "Lagrer …",
+    "lockedBy": "{{name}} har nå kontrollen over prosjektet.",
+    "pill": "Ikke lagret",
+    "pillTitle": "Lagringen av prosjektet mislyktes, så de siste endringene dine er ikke lagret. Klikk for detaljer."
   },
   "memoEdit": {
     "deleteConfirm": "Slette memoen «{{title}}»? Dette kan ikke angres.",
@@ -1091,7 +1132,17 @@
     "save": "Lagre spørring",
     "fromDocuments": "Fra disse dokumentene",
     "findContent": "Finn dette innholdet",
-    "namePlaceholder": "Navn på spørringen …"
+    "namePlaceholder": "Navn på spørringen …",
+    "canvas": "Spørring",
+    "connectTo": "Koble til",
+    "replaces": "erstatter {{name}}",
+    "disconnectFrom": "Koble fra {{name}}",
+    "takes": "Får {{names}}.",
+    "goesTo": "Går til {{names}}.",
+    "boxKeysHint": "Piltastene flytter den. Shift+F10 kobler den til en annen boks, kobler den fra eller sletter den.",
+    "operatorLabel": "Operator",
+    "removeInputN": "Fjern inndata {{n}}",
+    "searchTextLabel": "Tekst å søke etter"
   },
   "queryDesc": {
     "docs_one": "{{count}} dok.",
@@ -1257,7 +1308,15 @@
     "selectedDocuments": "Valgte dokumenter",
     "noneSelected": "Ingen dokumenter valgt. Koble nodene til Resultat.",
     "survey": "Undersøkelse",
-    "statusHint": "Dra dokumenter og etiketter til lerretet · Koble nodene til Resultat · Dra spørsmål og respondenter fra undersøkelser hit for å velge dem"
+    "statusHint": "Dra dokumenter og etiketter til lerretet · Koble nodene til Resultat · Dra spørsmål og respondenter fra undersøkelser hit for å velge dem",
+    "canvas": "Dokumentutvalg",
+    "categoryLabel": "Kategori",
+    "valueLabel": "Verdi",
+    "value2Label": "Andre verdi",
+    "typeLabel": "Dokumenttype",
+    "folderLabel": "Mappe",
+    "removeDoc": "Fjern {{name}}",
+    "documentsInBox": "Dokumenter i denne boksen"
   },
   "prefs": {
     "cat": {
@@ -1266,7 +1325,8 @@
       "mediaPlayback": "Medieavspilling",
       "paperSize": "Papirstørrelse",
       "updates": "Oppdateringer",
-      "support": "Støtt Magnolia"
+      "support": "Støtt Magnolia",
+      "aiAssistance": "KI-assistanse"
     },
     "toolbarStyle": {
       "ribbon": "Bånd",
@@ -1345,7 +1405,8 @@
       "logbook": "Loggbok",
       "memos": "Memoer",
       "quotes": "Sitater",
-      "tabs": "Faner"
+      "tabs": "Faner",
+      "ai": "KI-assistanse"
     },
     "mergeBlocks": "Fullfør eller avbryt sammenslåingen for å bruke andre paneler",
     "noCodesInReport": "Koder kan ikke legges til i en rapport",
@@ -1672,7 +1733,12 @@
     "networkNote": "{{shown}}. Linjene forbinder ordene som følger etter hverandre i dem; utelatte ord tegnes ikke.",
     "comingSoon": "{{name}} – tabeller for {{tool}} kommer snart.",
     "couldNotRegenerate": "Kunne ikke lage denne analysen på nytt.",
-    "respondentN": "Respondent {{n}}"
+    "respondentN": "Respondent {{n}}",
+    "codeOrder": "Rekkefølge av koder",
+    "preview": "Forhåndsvisning",
+    "previewUpdating": "Oppdaterer…",
+    "showPreview": "Vis forhåndsvisning",
+    "hidePreview": "Skjul forhåndsvisning"
   },
   "map": {
     "doubleClickToEdit": "Dobbeltklikk for å redigere",
@@ -1723,7 +1789,12 @@
       "survey-respondent": "RESP",
       "survey-question": "SPØRSMÅL",
       "survey-cell": "SVAR"
-    }
+    },
+    "text": "Tekst",
+    "connectTo": "Koble til",
+    "disconnectFrom": "Koble fra {{name}}",
+    "linkedTo": "Koblet til {{names}}.",
+    "boxKeysHint": "Piltastene flytter den, Enter åpner den, Delete sletter den. Shift+F10 kobler den til en annen boks eller kobler den fra."
   },
   "memoPlace": {
     "deletedDocuments": "Slettede dokumenter",
@@ -1979,5 +2050,148 @@
     "singleProject": "bare i ett prosjekt",
     "computed": "Beregnet",
     "reportEmpty": "Lagre analysen med resultater for å vise den her."
+  },
+  "newerFormat": {
+    "title": "Åpnet skrivebeskyttet",
+    "text": "Dette prosjektet ble lagret med en nyere versjon av Magnolia ({{savedBy}}). Du kan se gjennom det her, men endringer blir ikke lagret, slik at ingenting av det den nyere versjonen har lagt til, går tapt. Oppdater Magnolia for å arbeide med det.",
+    "cantSave": "Dette prosjektet ble lagret med en nyere versjon av Magnolia ({{savedBy}}), så denne versjonen kan verken lagre det eller lagre en kopi av det. Oppdater Magnolia for å arbeide med det.",
+    "pill": "Skrivebeskyttet",
+    "pillTitle": "En nyere Magnolia lagret dette prosjektet, så endringer kan ikke lagres. Klikk for detaljer."
+  },
+  "notKept": {
+    "title": "Noe av dette prosjektet kan ikke beholdes i Magnolia",
+    "intro": "Det er laget i et annet program og inneholder ting Magnolia ikke har plass til:",
+    "documentCodings_one": "Kodinger av hele opptak uten transkripsjon: {{count}}",
+    "documentCodings_other": "Kodinger av hele opptak uten transkripsjon: {{count}}",
+    "memoCodings_one": "Kodinger i notater: {{count}}",
+    "memoCodings_other": "Kodinger i notater: {{count}}",
+    "memoAttachments_one": "Notater knyttet til en kode, en koding, en lenke eller et stykke av et opptak (notatet beholdes, men løst): {{count}}",
+    "memoAttachments_other": "Notater knyttet til en kode, en koding, en lenke eller et stykke av et opptak (notatet beholdes, men løst): {{count}}",
+    "descriptions_one": "Beskrivelser av transkripsjoner, notater eller variabler: {{count}}",
+    "descriptions_other": "Beskrivelser av transkripsjoner, notater eller variabler: {{count}}",
+    "attachedTexts_one": "Tekster knyttet til bilder eller områder i PDF-er: {{count}}",
+    "attachedTexts_other": "Tekster knyttet til bilder eller områder i PDF-er: {{count}}",
+    "links_one": "Lenker mellom elementer: {{count}}",
+    "links_other": "Lenker mellom elementer: {{count}}",
+    "caseLinks_one": "Lenker fra caser til koder eller passasjer: {{count}}",
+    "caseLinks_other": "Lenker fra caser til koder eller passasjer: {{count}}",
+    "setMemos_one": "Notater i sett: {{count}}",
+    "setMemos_other": "Notater i sett: {{count}}",
+    "extraTranscripts_one": "Ekstra transkripsjoner av opptak (bare den første beholdes): {{count}}",
+    "extraTranscripts_other": "Ekstra transkripsjoner av opptak (bare den første beholdes): {{count}}",
+    "advice": "Ingenting er endret i filen ennå, men når Magnolia lagrer prosjektet over den, forsvinner disse fra den. Lagre prosjektet som en ny fil nå for å beholde originalen som den er.",
+    "pill": "Ikke alt beholdes",
+    "pillTitle": "Denne filen inneholder ting Magnolia ikke kan beholde: lagrer du over den, forsvinner de. Klikk for detaljer."
+  },
+  "keys": {
+    "pickedUp": "{{name}} plukket opp. Gå dit det hører hjemme, og trykk {{paste}} for å legge det der, eller Escape for å avbryte.",
+    "put": "{{name}} lagt der.",
+    "cantPut": "{{name}} kan ikke være der.",
+    "cancelled": "Lagt fra deg."
+  },
+  "diagnostics": {
+    "title": "Diagnoseinformasjon",
+    "short": "Diagnose",
+    "description": "Versjoner, innstillinger og nylige feil, til å legge ved når du rapporterer et problem",
+    "explain": "Legg ved dette når du rapporterer et problem. Det inneholder versjonene av Magnolia og systemet ditt, noen innstillinger, hvor stort prosjektet er og de siste feilene Magnolia møtte, men ingenting fra selve prosjektet (feilmeldinger kan nevne et dokument).",
+    "gathering": "Samler inn…",
+    "copy": "Kopier",
+    "copied": "Kopiert. Lim det inn i rapporten.",
+    "copyFailed": "Kunne ikke kopiere: merk teksten og kopier den."
+  },
+  "ai": {
+    "log": {
+      "title_one": "KI-assistanse: {{count}} endring godkjent",
+      "title_other": "KI-assistanse: {{count}} endringer godkjent",
+      "newCode": "Ny kode **{{name}}**",
+      "editCode": "Endret koden **{{name}}**",
+      "addCoding": "Kodet «{{quote}}» i {{document}} med **{{code}}**",
+      "removeCoding": "Fjernet **{{code}}** fra «{{quote}}» i {{document}}",
+      "proposedBy": "Foreslått av {{model}}."
+    },
+    "fail": {
+      "noParent": "Koden den skulle ligge under, finnes ikke lenger i prosjektet.",
+      "noCode": "Koden finnes ikke lenger i prosjektet.",
+      "noDocument": "Dokumentet finnes ikke lenger i prosjektet.",
+      "textChanged": "Teksten i dokumentet er endret der siden forslaget ble gjort.",
+      "codingGone": "Den kodingen finnes ikke lenger i prosjektet."
+    },
+    "pane": {
+      "openSettings": "Åpne Innstillinger",
+      "appAsks": "{{name}} vil bruke dette prosjektet.",
+      "appsTitle": "La KI-apper på denne datamaskinen bruke dette prosjektet?",
+      "allowApps": "Tillat",
+      "notNow": "Ikke nå",
+      "stopApps": "Tilbakekall KI-tilgang",
+      "responsibility": "Det er ditt ansvar å sørge for at bruken din av kunstig intelligens oppfyller alle juridiske og etiske forpliktelser du har overfor relevante interessenter."
+    },
+    "review": {
+      "title": "KI-assistanse",
+      "show": "Vis",
+      "filter": {
+        "pending": "Til gjennomgang ({{count}})",
+        "approved": "Godkjent ({{count}})",
+        "denied": "Avvist ({{count}})"
+      },
+      "empty": {
+        "pending": "Ingenting å gjennomgå. Be KI-skrivebordsappen din om forslag til koder eller kodinger.",
+        "approved": "Ingen endringer godkjent ennå.",
+        "denied": "Ingen endringer avvist."
+      },
+      "approve": "Godkjenn",
+      "deny": "Avvis",
+      "approveAll": "Godkjenn alle",
+      "denyAll": "Avvis alle",
+      "applied_one": "{{count}} endring gjort. Angre tar den tilbake.",
+      "applied_other": "{{count}} endringer gjort. Angre tar dem tilbake.",
+      "appliedSome": "{{count}} gjort; {{failed}} kunne ikke gjøres (se Avvist).",
+      "denied_one": "{{count}} endring avvist.",
+      "denied_other": "{{count}} endringer avvist.",
+      "kind": {
+        "newCode": "Ny kode",
+        "removal": "Fjern koding",
+        "editCode": "Endring av kode",
+        "coding": "Ny koding"
+      },
+      "rename": "Gi nytt navn: «{{name}}»",
+      "describe": "Ny beskrivelse",
+      "noDescription": "ingen",
+      "moveUnder": "Flytt under {{name}}",
+      "moveTop": "Flytt til øverste nivå",
+      "missingCode": "(en kode som ikke lenger er i prosjektet)",
+      "missingDocument": "(et dokument som ikke lenger er i prosjektet)",
+      "reason": "KI-ens begrunnelse: {{reason}}",
+      "alsoApproves_one": "Når du godkjenner dette, godkjennes også den nye koden det trenger.",
+      "alsoApproves_other": "Når du godkjenner dette, godkjennes også de {{count}} nye kodene det trenger.",
+      "failed": "Kunne ikke gjøres: {{why}}",
+      "showInDocument": "Vis i dokumentet",
+      "status": {
+        "approved": "Godkjent",
+        "denied": "Avvist",
+        "failed": "Ikke gjort",
+        "pending": "Til gjennomgang"
+      },
+      "appsOff": "KI-apper på denne datamaskinen kan ikke bruke Magnolia ennå: tillat dem i Innstillinger. Deretter vises kodene og kodingene som Claude Desktop (eller en annen KI-app) foreslår, her, slik at du kan godkjenne eller avvise dem.",
+      "position": "{{n}} av {{count}}",
+      "listLabel": "Foreslåtte endringer",
+      "viewFocused": "Fokusert",
+      "viewList": "Liste",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ for å flytte",
+      "keysList": "↑ ↓ for å flytte · Mellomrom for å åpne eller lukke · {{approve}} eller Enter for å godkjenne · {{reject}} eller Delete for å avvise"
+    },
+    "apps": {
+      "intro": "Med et Claude-abonnement kan du bruke Claude Desktop med Magnolia, uten API-nøkkel: den leser det åpne prosjektet og foreslår endringer, som du godkjenner eller avviser i Magnolia. Andre apper som støtter Model Context Protocol (MCP), fungerer også.",
+      "allow": "La KI-apper på denne datamaskinen bruke Magnolia",
+      "howProjects": "Du blir fortsatt spurt først for hvert prosjekt, i prosjektets KI-assistanse-panel. Der står det hva en app leser, og endringene den foreslår, venter i fremviseren for KI-assistanse. Appen sender det den leser, til sin egen KI-tjeneste.",
+      "addToClaude": "Legg til Magnolia i Claude Desktop",
+      "added": "Lagt til. Avslutt og åpne Claude Desktop igjen, så vises Magnolia under Connectors.",
+      "noClaude": "Claude Desktop er ikke installert på denne datamaskinen.",
+      "badSettings": "Magnolia kunne ikke lese innstillingsfilen til Claude Desktop og lot den derfor være som den var. Legg til Magnolia manuelt (se Andre apper).",
+      "addFailed": "Magnolia kunne ikke endre innstillingene til Claude Desktop ({{detail}}).",
+      "otherApps": "Andre apper",
+      "otherAppsText": "Legg til dette i en annen apps innstillinger for MCP-servere:"
+    }
   }
 }

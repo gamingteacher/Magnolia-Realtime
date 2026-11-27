@@ -88,7 +88,9 @@
       "github": "El Magnolia a GitHub",
       "sponsor": "Patrocina el Magnolia…",
       "aboutCredits": "Anàlisi qualitativa de dades lliure i de codi obert.",
-      "aboutBuiltWith": "Fet amb Tauri, Rust, React, TipTap i PDF.js. Icones de Lucide."
+      "aboutBuiltWith": "Fet amb Tauri, Rust, React, TipTap i PDF.js. Icones de Lucide.",
+      "diagnostics": "Informació de diagnòstic…",
+      "aiAssistance": "Assistència d’IA"
     },
     "dialog": {
       "openProject": "Obre un projecte QDPX",
@@ -111,7 +113,14 @@
       "codebookFileName": "Llibre de codis",
       "importCodebook": "Importa un llibre de codis",
       "qdcCodebook": "Llibre de codis REFI-QDA",
-      "exportPdf": "Exporta com a PDF"
+      "exportPdf": "Exporta com a PDF",
+      "unsavedTitle": "No s’han pogut desar els darrers canvis",
+      "unsavedMessage": "No s’han pogut desar els darrers canvis a «{{name}}»: {{error}}\n\nSi obriu l’altre projecte ara, es perdran.",
+      "unsavedMessageClose": "No s’han pogut desar els darrers canvis a «{{name}}»: {{error}}\n\nSi el tanqueu ara, es perdran.",
+      "unsavedLockedBy": "ara {{name}} té el control del projecte",
+      "openAnyway": "Obre igualment",
+      "closeAnyway": "Tanca igualment",
+      "cancel": "Cancel·la"
     },
     "import": {
       "legacyDoc": "Els fitxers .doc antics de Microsoft Word no s’admeten. Obriu el fitxer al Word i deseu-lo com a .docx.",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 no ha pogut imprimir el document",
       "pdfTimedOut": "S’ha esgotat el temps en imprimir a PDF",
       "noWindow": "No s’ha pogut crear la finestra d’impressió: {{detail}}",
-      "noPdf": "La impressió no ha generat cap PDF: {{detail}}"
+      "noPdf": "La impressió no ha generat cap PDF: {{detail}}",
+      "noFilePrinter": "El Magnolia crea els PDF amb la impressora «Imprimeix a un fitxer» del sistema i no l’ha trobada. Instal·leu el suport d’impressió GTK del sistema i torneu-ho a provar."
     },
     "core": {
       "stage": {
@@ -184,9 +194,18 @@
         "noText_other": "No se sobreescriu «{{file}}»: el projecte té {{count}} documents, però no se n’ha carregat el text de cap. Normalment vol dir que el projecte no s’ha obert del tot, i desar ara n’esborraria el text. Torneu a obrir el projecte i, si el problema continua, restaureu-lo d’una còpia de seguretat.",
         "missingFiles_one": "No es desa «{{file}}»: no s’ha trobat el contingut de {{count}} document importat ({{names}}). No era a la memòria, a la memòria cau temporal ni al fitxer del projecte existent, de manera que desar ara el desaria buit. Torneu a importar el document i torneu-ho a provar.",
         "missingFiles_many": "No es desa «{{file}}»: no s’ha trobat el contingut de {{count}} documents importats ({{names}}). No eren a la memòria, a la memòria cau temporal ni al fitxer del projecte existent, de manera que desar ara els desaria buits. Torneu a importar els documents i torneu-ho a provar.",
-        "missingFiles_other": "No es desa «{{file}}»: no s’ha trobat el contingut de {{count}} documents importats ({{names}}). No eren a la memòria, a la memòria cau temporal ni al fitxer del projecte existent, de manera que desar ara els desaria buits. Torneu a importar els documents i torneu-ho a provar."
+        "missingFiles_other": "No es desa «{{file}}»: no s’ha trobat el contingut de {{count}} documents importats ({{names}}). No eren a la memòria, a la memòria cau temporal ni al fitxer del projecte existent, de manera que desar ara els desaria buits. Torneu a importar els documents i torneu-ho a provar.",
+        "newerFormat": "«{{file}}» s’ha desat amb una versió més recent del Magnolia ({{savedBy}}). Aquesta versió el pot mostrar però no desar, perquè no es perdi res del que hi ha afegit la versió més recent. Actualitzeu el Magnolia per treballar en aquest projecte."
       },
-      "typesetFailed": "El Magnolia no ha pogut compondre aquest document en pàgines. Proveu de tornar-lo a desar amb el programa d’on prové, o de desar-lo com a PDF i importar-lo."
+      "typesetFailed": "El Magnolia no ha pogut compondre aquest document en pàgines. Proveu de tornar-lo a desar amb el programa d’on prové, o de desar-lo com a PDF i importar-lo.",
+      "save": {
+        "noPermission": "Magnolia no té permís per modificar el fitxer del projecte ni la carpeta on és. Comproveu que la carpeta no estigui bloquejada ni sigui de només lectura, o deseu-ne una còpia en un altre lloc.",
+        "diskFull": "No hi ha prou espai lliure al disc. Allibereu espai i torneu-ho a provar.",
+        "notFound": "No es troba la carpeta del projecte. Potser s’ha mogut o se n’ha canviat el nom, o és en un disc que no està connectat."
+      },
+      "caseCategory": "Cas",
+      "documentDescription": "Descripció de {{name}}",
+      "layoutChanged": "La compaginació del document ha canviat mentre s’escrivia com a PDF. Proveu d’importar-lo de nou."
     }
   },
   "tools": {
@@ -302,7 +321,9 @@
     "maximise": "Maximitza",
     "restore": "Restaura",
     "close": "Tanca",
-    "groupTeam": "Equip"
+    "groupTeam": "Equip",
+    "groupAi": "IA",
+    "aiReviewTitle": "Els canvis que han proposat les aplicacions d’IA, per aprovar-los o rebutjar-los"
   },
   "project": {
     "lockedTitle": "{{name}} treballa en aquest fitxer — preneu-ne el control o creeu-ne una còpia per editar-lo",
@@ -712,7 +733,16 @@
     "exportCodedPdfTitle": "Exporta aquest document com a PDF, amb els segments codificats ressaltats i etiquetats",
     "exportingPdf": "S’està exportant…",
     "exportPdfWithCodes": "Exporta com a PDF amb codis",
-    "exportPdfPlain": "Exporta com a PDF"
+    "exportPdfPlain": "Exporta com a PDF",
+    "keyboardHint": "Les fletxes es mouen pel text i, amb Majúscules, el seleccionen. Després, la drecera d’un codi, o Majúscules+F10 per al menú, codifica la selecció.",
+    "selectedText": "Seleccionat: {{text}}",
+    "videoKeysHint": "Espai reprodueix i atura. I marca l’inici d’un tram per codificar i O el final; després, la drecera d’un codi, un codi nou o enganxar un codi el codifica. Escapada esborra les marques.",
+    "markedStart": "Inici marcat a {{time}}.",
+    "markedStretch": "Marcat de {{start}} a {{end}}.",
+    "markEndBeforeStart": "El final ha d’anar després de l’inici.",
+    "marksCleared": "Marques esborrades.",
+    "areaKeysHint": "Retorn dibuixa una àrea al mig de la pàgina. Les fletxes la mouen; amb Maj en canvien la mida, amb Alt en passos més petits. Després, la drecera d’un codi, Maj+F10, un codi nou o enganxar un codi la codifica. Escapada l’esborra.",
+    "areaAt": "Àrea a la pàgina {{page}}: a un {{left}} % de l’esquerra, a un {{top}} % de dalt, {{width}} % d’ample, {{height}} % d’alt."
   },
   "tabs": {
     "untitledMap": "Mapa sense títol",
@@ -722,7 +752,8 @@
     "mergeProjects": "Fusiona projectes",
     "unsavedChanges": "Canvis sense desar",
     "closeTab": "Tanca la pestanya",
-    "unsavedQuestion": "«{{name}}» té canvis sense desar. Què voleu fer?"
+    "unsavedQuestion": "«{{name}}» té canvis sense desar. Què voleu fer?",
+    "openDocuments": "Documents oberts"
   },
   "notes": {
     "untitled": "Nota sense títol",
@@ -885,6 +916,16 @@
     "text_other": "El contingut no es va desar mai al .qdpx i no es pot recuperar del fitxer. Torneu a importar els originals per reparar el projecte — es conserven els codis, i la propera vegada que deseu s’hi incrustaran els fitxers permanentment.",
     "reimport": "Torna a importar…",
     "reimporting": "S’està tornant a importar…"
+  },
+  "saveFailed": {
+    "title": "Els canvis no s’estan desant",
+    "retrying": "Magnolia ho continua intentant. També podeu desar el projecte en un altre lloc.",
+    "tryAgain": "Torna-ho a provar",
+    "saveAs": "Desa com a…",
+    "saving": "S’està desant…",
+    "lockedBy": "Ara {{name}} té el control del projecte.",
+    "pill": "No desat",
+    "pillTitle": "No s’ha pogut desar el projecte, així que els darrers canvis no estan desats. Feu clic per veure’n els detalls."
   },
   "memoEdit": {
     "deleteConfirm": "Voleu suprimir el memo «{{title}}»? No es pot desfer.",
@@ -1128,7 +1169,17 @@
     "save": "Desa la consulta",
     "fromDocuments": "D’aquests documents",
     "findContent": "Cerca aquest contingut",
-    "namePlaceholder": "Nom de la consulta…"
+    "namePlaceholder": "Nom de la consulta…",
+    "canvas": "Consulta",
+    "connectTo": "Connecta a",
+    "replaces": "substitueix {{name}}",
+    "disconnectFrom": "Desconnecta de {{name}}",
+    "takes": "Rep {{names}}.",
+    "goesTo": "Va a {{names}}.",
+    "boxKeysHint": "Les fletxes el mouen. Maj+F10 el connecta a un altre quadre, el desconnecta o l’elimina.",
+    "operatorLabel": "Operador",
+    "removeInputN": "Treu l’entrada {{n}}",
+    "searchTextLabel": "Text que cal cercar"
   },
   "queryDesc": {
     "docs_one": "{{count}} doc.",
@@ -1302,7 +1353,15 @@
     "selectedDocuments": "Documents seleccionats",
     "noneSelected": "No hi ha cap document seleccionat. Connecteu els nodes a Resultat.",
     "survey": "Enquesta",
-    "statusHint": "Arrossegueu documents i etiquetes al llenç · Connecteu els nodes a Resultat · Arrossegueu aquí preguntes i enquestats per triar-los"
+    "statusHint": "Arrossegueu documents i etiquetes al llenç · Connecteu els nodes a Resultat · Arrossegueu aquí preguntes i enquestats per triar-los",
+    "canvas": "Selecció de documents",
+    "categoryLabel": "Categoria",
+    "valueLabel": "Valor",
+    "value2Label": "Segon valor",
+    "typeLabel": "Tipus de document",
+    "folderLabel": "Carpeta",
+    "removeDoc": "Treu {{name}}",
+    "documentsInBox": "Documents d’aquest quadre"
   },
   "prefs": {
     "cat": {
@@ -1311,7 +1370,8 @@
       "mediaPlayback": "Reproducció multimèdia",
       "paperSize": "Mida del paper",
       "updates": "Actualitzacions",
-      "support": "Doneu suport al Magnolia"
+      "support": "Doneu suport al Magnolia",
+      "aiAssistance": "Assistència d’IA"
     },
     "toolbarStyle": {
       "ribbon": "Cinta",
@@ -1390,7 +1450,8 @@
       "logbook": "Diari",
       "memos": "Memos",
       "quotes": "Cites",
-      "tabs": "Pestanyes"
+      "tabs": "Pestanyes",
+      "ai": "Assistència d’IA"
     },
     "mergeBlocks": "Acabeu o cancel·leu la fusió per fer servir altres plafons",
     "noCodesInReport": "Els codis no es poden afegir a un informe",
@@ -1737,7 +1798,12 @@
     "networkNote": "{{shown}}. Les línies uneixen les paraules que se segueixen; les paraules excloses no es dibuixen.",
     "comingSoon": "{{name}} — aviat es podran generar taules per a {{tool}}.",
     "couldNotRegenerate": "No s’ha pogut tornar a generar aquesta anàlisi.",
-    "respondentN": "Enquestat {{n}}"
+    "respondentN": "Enquestat {{n}}",
+    "codeOrder": "Ordre dels codis",
+    "preview": "Previsualització",
+    "previewUpdating": "S’està actualitzant…",
+    "showPreview": "Mostra la previsualització",
+    "hidePreview": "Amaga la previsualització"
   },
   "map": {
     "doubleClickToEdit": "Feu doble clic per editar",
@@ -1788,7 +1854,12 @@
       "survey-respondent": "ENQ",
       "survey-question": "PREGUNTA",
       "survey-cell": "RESPOSTA"
-    }
+    },
+    "text": "Text",
+    "connectTo": "Connecta a",
+    "disconnectFrom": "Desconnecta de {{name}}",
+    "linkedTo": "Enllaçat amb {{names}}.",
+    "boxKeysHint": "Les fletxes el mouen, Retorn l’obre, Supr l’elimina. Maj+F10 el connecta a un altre quadre o el desconnecta."
   },
   "memoPlace": {
     "deletedDocuments": "Documents suprimits",
@@ -2055,5 +2126,161 @@
     "singleProject": "només en un projecte",
     "computed": "Calculat",
     "reportEmpty": "Deseu l’anàlisi amb resultats per mostrar-la aquí."
+  },
+  "newerFormat": {
+    "title": "Obert només de lectura",
+    "text": "Aquest projecte s’ha desat amb una versió més recent del Magnolia ({{savedBy}}). Podeu consultar-lo aquí, però els canvis no es desaran, perquè no es perdi res del que hi ha afegit la versió més recent. Actualitzeu el Magnolia per treballar-hi.",
+    "cantSave": "Aquest projecte s’ha desat amb una versió més recent del Magnolia ({{savedBy}}), de manera que aquesta versió no el pot desar ni desar-ne una còpia. Actualitzeu el Magnolia per treballar-hi.",
+    "pill": "Només lectura",
+    "pillTitle": "Una versió més nova del Magnolia ha desat aquest projecte, així que els canvis no es poden desar. Feu clic per veure’n els detalls."
+  },
+  "notKept": {
+    "title": "Part d’aquest projecte no es pot conservar al Magnolia",
+    "intro": "Es va crear amb un altre programa i conté coses que el Magnolia no pot desar:",
+    "documentCodings_many": "Codificacions d’enregistraments sencers sense transcripció: {{count}}",
+    "documentCodings_one": "Codificacions d’enregistraments sencers sense transcripció: {{count}}",
+    "documentCodings_other": "Codificacions d’enregistraments sencers sense transcripció: {{count}}",
+    "memoCodings_many": "Codificacions en memoràndums: {{count}}",
+    "memoCodings_one": "Codificacions en memoràndums: {{count}}",
+    "memoCodings_other": "Codificacions en memoràndums: {{count}}",
+    "memoAttachments_many": "Memoràndums vinculats a un codi, una codificació, un enllaç o un tram d’enregistrament (el memoràndum es conserva, però solt): {{count}}",
+    "memoAttachments_one": "Memoràndums vinculats a un codi, una codificació, un enllaç o un tram d’enregistrament (el memoràndum es conserva, però solt): {{count}}",
+    "memoAttachments_other": "Memoràndums vinculats a un codi, una codificació, un enllaç o un tram d’enregistrament (el memoràndum es conserva, però solt): {{count}}",
+    "descriptions_many": "Descripcions de transcripcions, memoràndums o variables: {{count}}",
+    "descriptions_one": "Descripcions de transcripcions, memoràndums o variables: {{count}}",
+    "descriptions_other": "Descripcions de transcripcions, memoràndums o variables: {{count}}",
+    "attachedTexts_many": "Textos vinculats a imatges o a àrees de PDF: {{count}}",
+    "attachedTexts_one": "Textos vinculats a imatges o a àrees de PDF: {{count}}",
+    "attachedTexts_other": "Textos vinculats a imatges o a àrees de PDF: {{count}}",
+    "links_many": "Enllaços entre elements: {{count}}",
+    "links_one": "Enllaços entre elements: {{count}}",
+    "links_other": "Enllaços entre elements: {{count}}",
+    "caseLinks_many": "Enllaços de casos a codis o passatges: {{count}}",
+    "caseLinks_one": "Enllaços de casos a codis o passatges: {{count}}",
+    "caseLinks_other": "Enllaços de casos a codis o passatges: {{count}}",
+    "setMemos_many": "Memoràndums en conjunts: {{count}}",
+    "setMemos_one": "Memoràndums en conjunts: {{count}}",
+    "setMemos_other": "Memoràndums en conjunts: {{count}}",
+    "extraTranscripts_many": "Transcripcions addicionals d’enregistraments (només es conserva la primera): {{count}}",
+    "extraTranscripts_one": "Transcripcions addicionals d’enregistraments (només es conserva la primera): {{count}}",
+    "extraTranscripts_other": "Transcripcions addicionals d’enregistraments (només es conserva la primera): {{count}}",
+    "advice": "Encara no ha canviat res al fitxer, però quan el Magnolia hi desi el projecte a sobre, això es perdrà. Per conservar l’original tal com és, deseu ara el projecte com un fitxer nou.",
+    "pill": "No tot es conserva",
+    "pillTitle": "Aquest fitxer conté coses que el Magnolia no pot conservar: si hi deseu a sobre, es perden. Feu clic per veure’n els detalls."
+  },
+  "keys": {
+    "pickedUp": "{{name}} agafat. Aneu on ha d’anar i premeu {{paste}} per posar-lo allà, o Escapada per cancel·lar.",
+    "put": "{{name}} posat allà.",
+    "cantPut": "{{name}} no pot anar allà.",
+    "cancelled": "Deixat."
+  },
+  "diagnostics": {
+    "title": "Informació de diagnòstic",
+    "short": "Diagnòstic",
+    "description": "Versions, configuració i errors recents, per incloure quan informeu d’un problema",
+    "explain": "Incloeu això quan informeu d’un problema. Conté les versions del Magnolia i del vostre sistema, alguns paràmetres, la mida del projecte i els darrers errors que ha trobat el Magnolia, però res del projecte en si (els missatges d’error poden esmentar un document).",
+    "gathering": "S’està recollint…",
+    "copy": "Copia",
+    "copied": "Copiat. Enganxeu-lo a l’informe.",
+    "copyFailed": "No s’ha pogut copiar: seleccioneu el text i copieu-lo."
+  },
+  "ai": {
+    "log": {
+      "title_one": "Assistència d’IA: {{count}} canvi aprovat",
+      "title_many": "Assistència d’IA: {{count}} canvis aprovats",
+      "title_other": "Assistència d’IA: {{count}} canvis aprovats",
+      "newCode": "Codi nou **{{name}}**",
+      "editCode": "S’ha canviat el codi **{{name}}**",
+      "addCoding": "S’ha codificat «{{quote}}» a {{document}} amb **{{code}}**",
+      "removeCoding": "S’ha tret **{{code}}** de «{{quote}}» a {{document}}",
+      "proposedBy": "Proposat per {{model}}."
+    },
+    "fail": {
+      "noParent": "El codi sota el qual havia d’anar ja no és al projecte.",
+      "noCode": "El codi ja no és al projecte.",
+      "noDocument": "El document ja no és al projecte.",
+      "textChanged": "El text del document ha canviat en aquell punt des que es va proposar.",
+      "codingGone": "Aquesta codificació ja no és al projecte."
+    },
+    "pane": {
+      "openSettings": "Obre les preferències",
+      "appAsks": "{{name}} vol fer servir aquest projecte.",
+      "appsTitle": "Voleu permetre que les aplicacions d’IA d’aquest ordinador facin servir aquest projecte?",
+      "allowApps": "Permet",
+      "notNow": "Ara no",
+      "stopApps": "Revoca l’accés de la IA",
+      "responsibility": "És responsabilitat vostra assegurar-vos que l’ús que feu de la intel·ligència artificial compleix totes les obligacions legals i ètiques que teniu envers les parts interessades pertinents."
+    },
+    "review": {
+      "title": "Assistència d’IA",
+      "show": "Mostra",
+      "filter": {
+        "pending": "Per revisar ({{count}})",
+        "approved": "Aprovats ({{count}})",
+        "denied": "Rebutjats ({{count}})"
+      },
+      "empty": {
+        "pending": "No hi ha res per revisar. Demaneu a la vostra aplicació d’IA d’escriptori que suggereixi codis o codificacions.",
+        "approved": "Encara no s’ha aprovat cap canvi.",
+        "denied": "No s’ha rebutjat cap canvi."
+      },
+      "approve": "Aprova",
+      "deny": "Rebutja",
+      "approveAll": "Aprova-ho tot",
+      "denyAll": "Rebutja-ho tot",
+      "applied_one": "S’ha fet {{count}} canvi. Podeu desfer-lo amb Desfés.",
+      "applied_many": "S’han fet {{count}} canvis. Podeu desfer-los amb Desfés.",
+      "applied_other": "S’han fet {{count}} canvis. Podeu desfer-los amb Desfés.",
+      "appliedSome": "Fets: {{count}}; no s’han pogut fer: {{failed}} (vegeu Rebutjats).",
+      "denied_one": "S’ha rebutjat {{count}} canvi.",
+      "denied_many": "S’han rebutjat {{count}} canvis.",
+      "denied_other": "S’han rebutjat {{count}} canvis.",
+      "kind": {
+        "newCode": "Codi nou",
+        "removal": "Treure la codificació",
+        "editCode": "Canvi en un codi",
+        "coding": "Nova codificació"
+      },
+      "rename": "Canvia el nom a «{{name}}»",
+      "describe": "Descripció nova",
+      "noDescription": "cap",
+      "moveUnder": "Mou a dins de {{name}}",
+      "moveTop": "Mou al nivell superior",
+      "missingCode": "(un codi que ja no és al projecte)",
+      "missingDocument": "(un document que ja no és al projecte)",
+      "reason": "El motiu de la IA: {{reason}}",
+      "alsoApproves_one": "Si aproveu això, també s’aprova el codi nou que necessita.",
+      "alsoApproves_many": "Si aproveu això, també s’aproven els {{count}} codis nous que necessita.",
+      "alsoApproves_other": "Si aproveu això, també s’aproven els {{count}} codis nous que necessita.",
+      "failed": "No s’ha pogut fer: {{why}}",
+      "showInDocument": "Mostra al document",
+      "status": {
+        "approved": "Aprovat",
+        "denied": "Rebutjat",
+        "failed": "No s’ha pogut fer",
+        "pending": "Per revisar"
+      },
+      "appsOff": "Les aplicacions d’IA d’aquest ordinador encara no poden utilitzar el Magnolia: permeteu-les a les preferències. Després, els codis i les codificacions que suggereixi el Claude Desktop (o una altra aplicació d’IA) apareixeran aquí perquè els aproveu o rebutgeu.",
+      "position": "{{n}} de {{count}}",
+      "listLabel": "Canvis proposats",
+      "viewFocused": "Enfocada",
+      "viewList": "Llista",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ per moure-us",
+      "keysList": "↑ ↓ per moure-us · Espai per obrir o tancar · {{approve}} o Retorn per aprovar · {{reject}} o Supr per rebutjar"
+    },
+    "apps": {
+      "intro": "Amb una subscripció a Claude, podeu fer servir Claude Desktop amb el Magnolia, sense clau d’API: llegeix el projecte obert i suggereix canvis, que vós aproveu o rebutgeu al Magnolia. També funcionen altres aplicacions compatibles amb el Model Context Protocol (MCP).",
+      "allow": "Permet que les aplicacions d’IA d’aquest ordinador facin servir el Magnolia",
+      "howProjects": "Per a cada projecte, encara se us demana permís primer, al seu plafó Assistència d’IA. Allà es mostra el que llegeix una aplicació, i els canvis que proposa esperen al visualitzador d’Assistència d’IA. L’aplicació envia el que llegeix al seu propi servei d’IA.",
+      "addToClaude": "Afegeix el Magnolia a Claude Desktop",
+      "added": "Afegit. Tanqueu i torneu a obrir Claude Desktop, i el Magnolia apareixerà entre els seus connectors.",
+      "noClaude": "Claude Desktop no està instal·lat en aquest ordinador.",
+      "badSettings": "El Magnolia no ha pogut llegir el fitxer de configuració de Claude Desktop, així que l’ha deixat com estava. Afegiu el Magnolia a mà (vegeu Altres aplicacions).",
+      "addFailed": "El Magnolia no ha pogut canviar la configuració de Claude Desktop ({{detail}}).",
+      "otherApps": "Altres aplicacions",
+      "otherAppsText": "A la configuració de servidors MCP d’una altra aplicació, afegiu això:"
+    }
   }
 }

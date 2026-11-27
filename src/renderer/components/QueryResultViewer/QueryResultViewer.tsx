@@ -7,7 +7,7 @@ import { useDocumentStore, surveyEntityKey } from '../../stores/document-store'
 import { useCodeStore } from '../../stores/code-store'
 import { useSurveyViewStore } from '../../stores/survey-view-store'
 import { Icon, faUpRightFromSquare, faXmark } from '../Icon'
-import type { QueryResult, PlainTextSelection, SurveyFormatData } from '../../models/types'
+import type { PlainTextSelection, SurveyFormatData } from '../../models/types'
 import { stripFormatting } from '../../utils/strip-formatting'
 import { sourceTypeFromFilename } from '../../utils/format-registry'
 import { EditableTitleSuffix } from '../EditableTitleSuffix'
@@ -15,6 +15,7 @@ import { QueryResultsBody, groupByDocument } from './QueryResultsBody'
 import { QueryLoadingBar } from './QueryLoadingBar'
 import { exportPdfWithHeader, buildPdfDocument, escHtml } from '../../utils/pdf-export'
 import { useTranslation } from 'react-i18next'
+import { draggedCodeGuids } from '../../utils/code-drag'
 
 interface Props {
   onSaveQuery?: () => void
@@ -107,11 +108,11 @@ export function QueryResultViewer({ onSaveQuery, onEditQuery, queryName, onCodeA
   // Suppress raising child windows while the drop-zone is open
   useEffect(() => {
     if (codeAllMenu === 'drop-zone') {
-      ;(window as any).__suppressRaiseChildWindows = true
+      window.__suppressRaiseChildWindows = true
     } else {
-      ;(window as any).__suppressRaiseChildWindows = false
+      window.__suppressRaiseChildWindows = false
     }
-    return () => { (window as any).__suppressRaiseChildWindows = false }
+    return () => { window.__suppressRaiseChildWindows = false }
   }, [codeAllMenu])
 
   // Compute popover position when opening. Anchors above the button;
@@ -136,18 +137,10 @@ export function QueryResultViewer({ onSaveQuery, onEditQuery, queryName, onCodeA
   const handleDropCodes = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDropOver(false)
-    const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-    const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-    try {
-      let codeItems: { guid: string }[]
-      if (multiJson) codeItems = JSON.parse(multiJson)
-      else if (singleJson) codeItems = [JSON.parse(singleJson)]
-      else return
-      for (const c of codeItems) {
-        onApplyCodeToResults?.(c.guid)
-      }
-      setCodeAllMenu(null)
-    } catch { /* ignore */ }
+    const guids = draggedCodeGuids(e)
+    if (guids.length === 0) return
+    for (const g of guids) onApplyCodeToResults?.(g)
+    setCodeAllMenu(null)
   }, [onApplyCodeToResults])
 
   const groups = useMemo(() => groupByDocument(results), [results])
@@ -282,7 +275,7 @@ export function QueryResultViewer({ onSaveQuery, onEditQuery, queryName, onCodeA
 
     const safeName = (queryName || t('results.title')).replace(/[^\p{L}\p{N} _-]/gu, '').trim()
     await exportPdfWithHeader(html, safeName)
-  }, [groups, results, queryName])
+  }, [groups, queryName, t, results.length, sourceSelectionsMap, sources])
 
   const toggleExpand = (key: string) => {
     setExpandedKeys((prev) => {

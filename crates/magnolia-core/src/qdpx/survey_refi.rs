@@ -106,7 +106,14 @@ fn build_respondent_doc(r: &Value, open_ended: &[&Value]) -> (String, HashMap<St
     (text, answer_start)
 }
 
-pub fn survey_to_refi(survey: &Value, source_guid: &str, selections: &[Value]) -> SurveyRefi {
+/// `tag_values`: each respondent's tags as variable values (see
+/// tag_variables), by respondent id, added to their case.
+pub fn survey_to_refi(
+    survey: &Value,
+    source_guid: &str,
+    selections: &[Value],
+    tag_values: &std::collections::HashMap<String, Vec<Value>>,
+) -> SurveyRefi {
     let columns = get_arr(survey, "columns");
     let lookup_column = |id: &str| columns.iter().find(|c| get_str(c, "id") == Some(id));
     let mut variables = Vec::new();
@@ -284,6 +291,9 @@ pub fn survey_to_refi(survey: &Value, source_guid: &str, selections: &[Value]) -
             }));
             source_ref_guids.push(doc_guid);
         }
+        if let Some(extra) = tag_values.get(rid) {
+            values.extend(extra.iter().cloned());
+        }
         cases.push(json!({
             "guid": new_guid(),
             "name": get_str(r, "displayName").unwrap_or(""),
@@ -307,14 +317,14 @@ fn infer_type(v: &Value) -> &'static str {
     }
 }
 
-fn value_to_string(val: &Value) -> String {
+pub(crate) fn value_to_string(val: &Value) -> String {
     if let Some(t) = val.get("textValue").filter(|v| !v.is_null()) {
         return crate::util::js_to_string(t);
     }
     if let Some(b) = val.get("booleanValue").and_then(Value::as_bool) {
         return if b { "true" } else { "false" }.into();
     }
-    for k in ["integerValue", "floatValue"] {
+    for k in ["integerValue", "floatValue", "dateValue", "dateTimeValue"] {
         if let Some(n) = val.get(k).filter(|v| !v.is_null()) {
             return crate::util::js_to_string(n);
         }
@@ -607,3 +617,21 @@ pub fn refi_to_survey(
         doc_to_respondent,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::value_to_string;
+    use serde_json::json;
+
+    #[test]
+    fn shows_every_kind_of_value() {
+        assert_eq!(value_to_string(&json!({ "textValue": "hi" })), "hi");
+        assert_eq!(value_to_string(&json!({ "booleanValue": true })), "true");
+        assert_eq!(value_to_string(&json!({ "integerValue": 3 })), "3");
+        assert_eq!(value_to_string(&json!({ "floatValue": 2.5 })), "2.5");
+        assert_eq!(value_to_string(&json!({ "dateValue": "1990-04-01" })), "1990-04-01");
+        assert_eq!(value_to_string(&json!({ "dateTimeValue": "2024-05-06T10:30:00Z" })), "2024-05-06T10:30:00Z");
+        assert_eq!(value_to_string(&json!({})), "");
+    }
+}
+

@@ -5,6 +5,7 @@
 //! reads and writes can take a while on large projects, and native dialogs
 //! opened with the plugin's blocking API must not block the event loop.
 
+use crate::access;
 use crate::print;
 use crate::state::AppState;
 use crate::i18n::{t, t_with};
@@ -48,11 +49,12 @@ fn to_path(p: tauri_plugin_dialog::FilePath) -> Option<PathBuf> {
 }
 
 pub fn pick_qdpx(app: &AppHandle, parent: Option<&WebviewWindow>) -> Option<String> {
-    dialog(app, parent, &t("dialog.openProject"))
+    let path = dialog(app, parent, &t("dialog.openProject"))
         .add_filter(t("dialog.qdpxProjects"), &["qdpx"])
         .blocking_pick_file()
-        .and_then(to_path)
-        .map(|p| p.to_string_lossy().into_owned())
+        .and_then(to_path)?;
+    access::grant(&path);
+    Some(path.to_string_lossy().into_owned())
 }
 
 fn save_dialog(
@@ -73,6 +75,7 @@ fn save_dialog(
     {
         path.set_extension(ext);
     }
+    access::grant(&path);
     Some(path)
 }
 
@@ -83,6 +86,9 @@ fn path_str(p: &Path) -> String {
 // ── Project open / read ──
 
 fn load_project(window: &WebviewWindow, state: &AppState, path: &str) -> CmdResult<Value> {
+    access::check_project(path)?;
+    // Opened, so it's the user's project: theirs to save, too.
+    access::grant(path);
     let label = window.label().to_string();
     let app = window.app_handle().clone();
     let progress = move |stage: &str, current: usize, total: usize| {
@@ -129,6 +135,7 @@ pub async fn pick_project_files(app: AppHandle, window: WebviewWindow) -> CmdRes
         .unwrap_or_default()
         .into_iter()
         .filter_map(to_path)
+        .inspect(|p| access::grant(p))
         .map(|p| p.to_string_lossy().into_owned())
         .collect())
 }
@@ -147,13 +154,24 @@ pub async fn set_active_project_path(
     state: State<'_, AppState>,
     file_path: Option<String>,
 ) -> CmdResult<()> {
+    if let Some(p) = file_path.as_deref().filter(|p| !p.is_empty()) {
+        access::check_granted(p)?;
+    }
     state.store.set_active_project_path(file_path.as_deref());
     Ok(())
 }
 
 #[tauri::command]
 pub async fn get_file_size(file_path: String) -> CmdResult<Option<u64>> {
+    access::check_granted(&file_path)?;
     Ok(std::fs::metadata(file_path).ok().map(|m| m.len()))
+}
+
+/// The archive a media read names, if it's a project the user opened.
+pub(crate) fn note_archive(state: &AppState, archive_path: Option<&str>) {
+    if let Some(p) = archive_path.filter(|p| access::is_granted(p)) {
+        state.store.note_active_project_path(Some(p));
+    }
 }
 
 /// Media bytes for a viewer: a `magnolia-bin://` handle, or a legacy real
@@ -164,9 +182,7 @@ pub async fn read_media(
     handle: String,
     archive_path: Option<String>,
 ) -> CmdResult<Response> {
-    state
-        .store
-        .note_active_project_path(archive_path.as_deref());
+    note_archive(&state, archive_path.as_deref());
     if is_binary_handle(&handle) {
         return state
             .store
@@ -174,21 +190,22 @@ pub async fn read_media(
             .map(|b| Response::new(b.as_ref().clone()))
             .ok_or_else(|| format!("ENOENT: binary not available: {handle}"));
     }
-    match std::fs::read(&handle) {
-        Ok(b) => Ok(Response::new(b)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let name = Path::new(&handle)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            state
-                .store
-                .read_archive_by_name(&name)
-                .map(Response::new)
-                .ok_or_else(|| format!("ENOENT: {e}"))
-        }
-        Err(e) => Err(e.to_string()),
+    // A legacy real path: read it only if the user chose that file;
+    // otherwise (and if it's gone) take the copy saved in the project.
+    if access::is_granted(&handle)
+        && let Ok(b) = std::fs::read(&handle)
+    {
+        return Ok(Response::new(b));
     }
+    let name = Path::new(&handle)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    state
+        .store
+        .read_archive_by_name(&name)
+        .map(Response::new)
+        .ok_or_else(|| format!("ENOENT: {handle}"))
 }
 
 // ── Check-out / check-in ──
@@ -197,6 +214,7 @@ pub async fn read_media(
 pub async fn read_checkout_marker(
     file_path: String,
 ) -> CmdResult<Option<checkout::CheckoutMarker>> {
+    access::check_project(&file_path)?;
     Ok(checkout::read_checkout_marker(Path::new(&file_path)))
 }
 
@@ -206,6 +224,7 @@ pub async fn check_out_project(
     user_name: String,
     steal: Option<bool>,
 ) -> CmdResult<checkout::CheckoutWriteResult> {
+    access::check_granted(&file_path)?;
     let action = checkout::CheckoutAction::CheckOut {
         steal: steal.unwrap_or(false),
     };
@@ -218,6 +237,7 @@ pub async fn check_in_project(
     file_path: String,
     user_name: String,
 ) -> CmdResult<checkout::CheckoutWriteResult> {
+    access::check_granted(&file_path)?;
     checkout::write_checkout_marker(
         Path::new(&file_path),
         &user_name,
@@ -238,6 +258,7 @@ pub async fn missing_files(paths: Vec<String>) -> CmdResult<Vec<String>> {
 /// Load a second .qdpx for comparison without touching the active project.
 #[tauri::command]
 pub async fn read_qdpx_for_compare(file_path: String) -> CmdResult<Value> {
+    access::check_project(&file_path)?;
     let mut data = reader::read_qdpx(Path::new(&file_path), None)?;
     data["filePath"] = file_path.clone().into();
     data["editorInfo"] =
@@ -253,6 +274,7 @@ pub async fn import_merge_binary(
     comparison_file_path: String,
     handle: String,
 ) -> CmdResult<Option<String>> {
+    access::check_project(&comparison_file_path)?;
     let Some(name) = archive_file_name_from_handle(&handle) else {
         return Ok(None);
     };
@@ -269,6 +291,7 @@ pub async fn read_compare_binary(
     comparison_file_path: String,
     handle: String,
 ) -> CmdResult<Response> {
+    access::check_project(&comparison_file_path)?;
     let bytes = archive_file_name_from_handle(&handle)
         .and_then(|name| archive::read_archive_file(&comparison_file_path, &name));
     Ok(Response::new(bytes.unwrap_or_default()))
@@ -284,6 +307,11 @@ pub struct SaveData {
     file_path: Option<String>,
     current_file_path: Option<String>,
     user_name: Option<String>,
+    /// The user emptied the project themselves (renderer
+    /// stores/empty-save-guard), so the writer's empty-project guards
+    /// stand down.
+    #[serde(default)]
+    allow_empty: bool,
 }
 
 fn write(
@@ -300,6 +328,7 @@ fn write(
         carry_forward_from: carry,
         store: Some(&state.store),
         drop_lock,
+        allow_empty: data.allow_empty,
         app_version: &version,
         editor_name: &editor,
     };
@@ -321,7 +350,10 @@ pub async fn save_project(
     data: SaveData,
 ) -> CmdResult<Value> {
     let path = match data.file_path.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => PathBuf::from(p),
+        Some(p) => {
+            access::check_granted(p)?;
+            PathBuf::from(p)
+        }
         None => {
             let name = format!(
                 "{}.qdpx",
@@ -384,6 +416,9 @@ pub async fn save_project_as(
         return Ok(Value::Null);
     };
     let carry = data.current_file_path.clone().map(PathBuf::from);
+    if let Some(c) = &carry {
+        access::check_project(c)?;
+    }
     if let Some(blocked) = write(&app, &state, &path, data, carry.as_deref(), false)? {
         return Ok(blocked);
     }
@@ -400,6 +435,7 @@ pub async fn create_project_copy(
     data: SaveData,
 ) -> CmdResult<Value> {
     let current = PathBuf::from(data.current_file_path.clone().unwrap_or_default());
+    access::check_granted(&current)?;
     let dir = current.parent().map(Path::to_path_buf).unwrap_or_default();
     let base = current
         .file_name()
@@ -425,6 +461,7 @@ pub async fn create_project_copy(
         candidate = dir.join(format!("{prefix} {base} ({n}).qdpx"));
         n += 1;
     }
+    access::grant(&candidate);
     if let Some(blocked) = write(&app, &state, &candidate, data, Some(&current), true)? {
         return Ok(blocked);
     }
@@ -464,6 +501,80 @@ pub async fn create_new_project_file(app: AppHandle, window: WebviewWindow) -> C
         }
         None => Value::Null,
     })
+}
+
+/// The project's latest changes couldn't be saved (`error` says why, or
+/// `locked_by` names who now has control), and it's about to be replaced
+/// by another project, or closed (`closing`): ask whether to go ahead and
+/// lose them. True to go ahead.
+#[tauri::command]
+pub async fn confirm_losing_changes(
+    app: AppHandle,
+    window: WebviewWindow,
+    name: String,
+    error: Option<String>,
+    locked_by: Option<String>,
+    closing: bool,
+) -> bool {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    let error = match locked_by {
+        Some(who) => t_with("dialog.unsavedLockedBy", &[("name", &who)]),
+        None => error.unwrap_or_default(),
+    };
+    let (message, go) = if closing {
+        ("dialog.unsavedMessageClose", "dialog.closeAnyway")
+    } else {
+        ("dialog.unsavedMessage", "dialog.openAnyway")
+    };
+    app.dialog()
+        .message(t_with(message, &[("name", &name), ("error", &error)]))
+        .title(t("dialog.unsavedTitle"))
+        .kind(MessageDialogKind::Warning)
+        .parent(&window)
+        .buttons(MessageDialogButtons::OkCancelCustom(t(go), t("dialog.cancel")))
+        .blocking_show()
+}
+
+/// A native message dialog over `window`, for the page: `window.alert`
+/// and `window.confirm` show nothing in the webview (Tauri's dialog plugin
+/// swaps them for calls the app's capabilities don't allow, and its
+/// `confirm` answers with a Promise, which reads as yes). The first
+/// paragraph is the dialog's bold title, the rest its explanation.
+fn page_dialog(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    message: &str,
+    kind: Option<&str>,
+) -> tauri_plugin_dialog::MessageDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::MessageDialogKind;
+    let (title, detail) = message.split_once("\n\n").unwrap_or((message, ""));
+    let kind = match kind {
+        Some("error") => MessageDialogKind::Error,
+        Some("warning") => MessageDialogKind::Warning,
+        _ => MessageDialogKind::Info,
+    };
+    app.dialog().message(detail).title(title).kind(kind).parent(window)
+}
+
+/// Show a message (`kind`: "info", "warning" or "error") and wait for OK.
+#[tauri::command]
+pub async fn show_message(app: AppHandle, window: WebviewWindow, message: String, kind: Option<String>) {
+    page_dialog(&app, &window, &message, kind.as_deref()).blocking_show();
+}
+
+/// Ask a yes-or-no question; true if the first button (`ok_label`) was chosen.
+#[tauri::command]
+pub async fn ask_confirm(
+    app: AppHandle,
+    window: WebviewWindow,
+    message: String,
+    ok_label: String,
+    cancel_label: String,
+) -> bool {
+    use tauri_plugin_dialog::MessageDialogButtons;
+    page_dialog(&app, &window, &message, Some("warning"))
+        .buttons(MessageDialogButtons::OkCancelCustom(ok_label, cancel_label))
+        .blocking_show()
 }
 
 fn error_box(app: &AppHandle, title: &str, message: &str) {
@@ -574,22 +685,12 @@ fn read_document(
             }))
         }
         e if VIDEO.contains(&e) => {
-            let duration = convert::media::video_duration(&bytes).unwrap_or(0.0);
-            Ok(json!({
-                "name": name, "content": "", "extension": e,
-                "formatting": { "videoFilePath": state.store.put_overlay(bytes, e), "mimeType": video_mime(e), "duration": duration, "videoExt": e },
-            }))
+            let duration = convert::media::video_duration(&bytes);
+            Ok(video_doc(name, e, state.store.put_overlay(bytes, e), duration))
         }
         e if AUDIO.contains(&e) => {
             let meta = convert::media::audio_metadata(&bytes);
-            let (duration, channels, rate) = meta.map(|m| (m.duration, m.channels, m.sample_rate)).unwrap_or((0.0, 1, 44100));
-            Ok(json!({
-                "name": name, "content": "", "extension": e,
-                "formatting": {
-                    "audioFilePath": state.store.put_overlay(bytes, e), "mimeType": audio_mime(e),
-                    "duration": duration, "channels": channels, "sampleRate": rate,
-                },
-            }))
+            Ok(audio_doc(name, e, state.store.put_overlay(bytes, e), meta))
         }
         _ => Ok(json!({ "name": name, "content": String::from_utf8_lossy(&bytes), "extension": ext })),
     }
@@ -601,8 +702,45 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+fn video_doc(name: &str, ext: &str, handle: String, duration: Option<f64>) -> Value {
+    json!({
+        "name": name, "content": "", "extension": ext,
+        "formatting": { "videoFilePath": handle, "mimeType": video_mime(ext), "duration": duration.unwrap_or(0.0), "videoExt": ext },
+    })
+}
+
+fn audio_doc(name: &str, ext: &str, handle: String, meta: Option<convert::media::AudioMetadata>) -> Value {
+    let (duration, channels, rate) = meta.map(|m| (m.duration, m.channels, m.sample_rate)).unwrap_or((0.0, 1, 44100));
+    json!({
+        "name": name, "content": "", "extension": ext,
+        "formatting": {
+            "audioFilePath": handle, "mimeType": audio_mime(ext),
+            "duration": duration, "channels": channels, "sampleRate": rate,
+        },
+    })
+}
+
+/// Audio or video from disk: copied to the store as a file and its details
+/// read from the file, so a long recording is never loaded into memory.
+fn read_media_path(state: &AppState, name: &str, path: &Path, ext: &str) -> CmdResult<Value> {
+    let handle = state.store.put_overlay_file(path, ext).map_err(|e| {
+        log::warn!("could not read {}: {e}", path.display());
+        t("import.unreadable")
+    })?;
+    Ok(if VIDEO.contains(&ext) {
+        video_doc(name, ext, handle, convert::media::video_duration_file(path))
+    } else {
+        audio_doc(name, ext, handle, convert::media::audio_metadata_file(path))
+    })
+}
+
 fn read_document_path(state: &AppState, path: &Path) -> Value {
     let name = file_name(path);
+    let ext = ext_of(&name);
+    if VIDEO.contains(&ext.as_str()) || AUDIO.contains(&ext.as_str()) {
+        return read_media_path(state, &name, path, &ext)
+            .unwrap_or_else(|e| json!({ "name": name, "error": e }));
+    }
     match std::fs::read(path)
         .map_err(|e| {
             log::warn!("could not read {}: {e}", path.display());
@@ -646,6 +784,7 @@ pub async fn pick_import_files(
         return Ok(Value::Null);
     };
     let paths: Vec<PathBuf> = paths.into_iter().filter_map(to_path).collect();
+    paths.iter().for_each(access::grant);
     if let Some(dir) = paths.first().and_then(|p| p.parent()) {
         storage::set_last_import_dir(project.as_deref(), dir);
     }
@@ -666,6 +805,9 @@ pub async fn read_text_files(
         .iter()
         .map(|fp| {
             let p = Path::new(fp);
+            if let Err(e) = access::check_granted(p) {
+                return json!({ "name": file_name(p), "error": e });
+            }
             match reject_reason(p) {
                 Some(r) => json!({ "name": file_name(p), "error": r }),
                 None => read_document_path(&state, p),
@@ -673,6 +815,60 @@ pub async fn read_text_files(
         })
         .collect::<Vec<_>>()
         .into())
+}
+
+/// Where a file dropped on the page lives on disk, if that can be found, so
+/// the import reads it from there (`read_text_files`) rather than having
+/// the page read it into memory and send it over IPC — for a long video
+/// that copied a gigabyte or more several times over and stalled the app.
+/// The webview hides dropped files' paths, but on macOS the drag pasteboard
+/// still holds them; the one with this name and size is the file.
+#[tauri::command]
+pub fn dropped_file_path(name: String, size: u64) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        drag_pasteboard_paths().into_iter().find_map(|p| {
+            let same = p.file_name().is_some_and(|n| n.to_string_lossy() == name)
+                && std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == size);
+            // The user dragged it here: theirs to import.
+            same.then(|| {
+                access::grant(&p);
+                p.to_string_lossy().into_owned()
+            })
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (name, size);
+        None
+    }
+}
+
+/// The file paths on the pasteboard of the most recent drag.
+#[cfg(target_os = "macos")]
+fn drag_pasteboard_paths() -> Vec<PathBuf> {
+    use objc2::ClassType;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardNameDrag};
+    use objc2_foundation::{NSArray, NSURL};
+    // SAFETY: plain pasteboard reads; the names are AppKit constants.
+    unsafe {
+        let pb = NSPasteboard::pasteboardWithName(NSPasteboardNameDrag);
+        let classes = NSArray::from_slice(&[NSURL::class()]);
+        let Some(items) = pb.readObjectsForClasses_options(&classes, None) else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter_map(|item| {
+                let url = item.downcast_ref::<NSURL>()?;
+                if !url.isFileURL() {
+                    return None;
+                }
+                // Resolves file reference URLs (file:///.file/id=…).
+                Some(PathBuf::from(url.filePathURL()?.path()?.to_string()))
+            })
+            .collect()
+    }
 }
 
 /// One file dropped from the OS: the webview has its bytes but not its path,
@@ -786,6 +982,8 @@ pub async fn import_transcript(
 // ── Export ──
 
 #[tauri::command]
+// The page passes each of these by name; bundling them would only move the list.
+#[allow(clippy::too_many_arguments)]
 pub async fn export_pdf(
     app: AppHandle,
     window: WebviewWindow,
@@ -794,6 +992,7 @@ pub async fn export_pdf(
     dialog_title: Option<String>,
     header_template: Option<String>,
     footer_template: Option<String>,
+    script: Option<String>,
 ) -> CmdResult<Option<String>> {
     let title = dialog_title.unwrap_or_else(|| t("dialog.exportPdf"));
     let file_name = format!("{default_name}.pdf");
@@ -807,7 +1006,7 @@ pub async fn export_pdf(
         header_template.as_deref(),
         footer_template.as_deref(),
     );
-    let pdf = print::html_to_pdf(&app, &html, &opts)?;
+    let pdf = print::html_to_pdf(&app, &html, script.as_deref(), &opts)?;
     std::fs::write(&path, pdf).map_err(|e| e.to_string())?;
     Ok(Some(path_str(&path)))
 }
@@ -1022,6 +1221,14 @@ pub async fn flush_complete(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// The renderer couldn't save before closing and was told to stay open:
+/// the close (or quit) is off.
+#[tauri::command]
+pub async fn flush_cancelled(app: AppHandle) -> CmdResult<()> {
+    windows::flush_cancelled(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn flush_heartbeat(app: AppHandle) -> CmdResult<()> {
     windows::arm_flush_watchdog(&app);
@@ -1046,6 +1253,7 @@ pub async fn get_recent_projects() -> CmdResult<Vec<Value>> {
 
 #[tauri::command]
 pub async fn track_recent_project(name: String, file_path: String) -> CmdResult<()> {
+    access::check_granted(&file_path)?;
     storage::track_recent_project(&name, &file_path);
     Ok(())
 }
@@ -1178,5 +1386,52 @@ mod csv_tests {
     fn csv_starts_with_one_bom() {
         assert_eq!(super::with_bom("a,b"), "\u{FEFF}a,b");
         assert_eq!(super::with_bom("\u{FEFF}a,b"), "\u{FEFF}a,b");
+    }
+}
+
+/// What a bug report needs to know about where Magnolia runs (Help → Copy
+/// Diagnostic Information): its version, the system's, the web view's, and
+/// the open project file's size. Nothing from the project itself.
+#[tauri::command]
+pub fn diagnostics_info(app: AppHandle, file_path: Option<String>) -> Value {
+    let project_bytes = file_path
+        .as_deref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len());
+    serde_json::json!({
+        "appVersion": app.package_info().version.to_string(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "osVersion": os_version(),
+        "webview": tauri::webview_version().ok(),
+        "projectFileBytes": project_bytes,
+    })
+}
+
+/// The system's own name for its version ("15.2", "Windows 11 …",
+/// "Ubuntu 22.04.4 LTS"), if it can be read.
+fn os_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sw_vers").arg("-productVersion").output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(CREATE_NO_WINDOW).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string("/etc/os-release").ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+            .map(|v| v.trim_matches('"').to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        None
     }
 }

@@ -19,6 +19,7 @@ import { SurveyScopeLine, chosenIds, mayBeSurveyEntityDrag, parseSurveyEntityDro
 import { useTranslation } from 'react-i18next'
 import { t, compareText } from '../../i18n'
 import { isLetterKey } from '../../utils/keys'
+import { dropZone } from '../../utils/key-activate'
 
 /** A document category's name (docSelector.category.<category>). */
 const categoryLabel = (category: DocCategory): string => t(`docSelector.category.${category}`)
@@ -112,12 +113,6 @@ const KIND_COLOR: Record<DNodeKind, string> = {
 
 const kindLabel = (kind: DNodeKind): string => t(`docSelector.kind.${kind}`)
 
-const SET_OP_LABEL: Record<SetOp, string> = {
-  union: 'Union',
-  intersect: 'Intersect',
-  subtract: 'Subtract'
-}
-
 const SET_OP_COLOR: Record<SetOp, string> = {
   union: '#10b981',
   intersect: '#6366f1',
@@ -149,181 +144,85 @@ function advanceUidPast(nodes: DNode[], conns: DConn[]): void {
 }
 
 /**
- * Synthesize a graph from flat filter arrays (sourceGuids / tagGuids)
- * when no persisted graph layout exists.
+ * Draw a graph for a filter saved without one, so it selects what it did.
+ * What a flat filter means depends on where it was saved:
+ * - 'intersect', a query's (one made by clicking a number in an analysis,
+ *   or saved before graphs): the query engine applies its parts together,
+ *   its documents AND any of its tags AND any of its folders AND not its
+ *   excluded tags. Each part is a group (several tags or folders joined by
+ *   union; all documents less the excluded tags), and the groups are
+ *   intersected.
+ * - 'union', an analysis tool's (saved before graphs): its documents,
+ *   tags and folders add up (see resolveFilteredSources), less the
+ *   excluded tags.
  */
-function graphFromFilter(
+export function graphFromFilter(
   filter: DocumentFilterState,
-  tags: DocumentSelectorTag[]
+  tags: DocumentSelectorTag[],
+  combine: 'intersect' | 'union' = 'intersect'
 ): { nodes: DNode[]; conns: DConn[] } | null {
-  const hasSourceGuids = filter.sourceGuids && filter.sourceGuids.length > 0
-  const hasTagGuids = filter.tagGuids && filter.tagGuids.length > 0
-  const hasTagExclude = filter.tagExcludeGuids && filter.tagExcludeGuids.length > 0
-  if (!hasSourceGuids && !hasTagGuids && !hasTagExclude) return null
+  const sourceGuids = filter.sourceGuids ?? []
+  const tagGuids = filter.tagGuids ?? []
+  const excludeGuids = filter.tagExcludeGuids ?? []
+  const folderGuids = filter.folderGuids ?? []
+  if (sourceGuids.length === 0 && tagGuids.length === 0 && excludeGuids.length === 0 && folderGuids.length === 0) return null
 
   const nodes: DNode[] = []
   const conns: DConn[] = []
-
-  // Layout columns (x positions) with generous horizontal gaps
-  const COL_SOURCES = 30           // leftmost: source leaves (docs, tags, allDocs)
-  const COL_EXCLUDE_OP = 240       // union op for multiple excluded tags
-  const COL_SUBTRACT = 420         // subtract op (allDocs − excluded tags)
-  const COL_COMBINE = 560          // union op when mixing include + exclude groups
-  const COL_RESULT = 700           // result node
-  const ROW_GAP = 90               // vertical gap between rows
-
-  const sourceNodes: DNode[] = []  // nodes that feed into the final result
-  let nextRow = 0                  // running row counter for vertical layout
-
-  // Create a docs node for explicit source guids
-  if (hasSourceGuids) {
-    const docsId = uid()
-    const docsNode: DNode = {
-      id: docsId,
-      kind: 'docs',
-      x: COL_SOURCES,
-      y: 30 + nextRow * ROW_GAP,
-      docGuids: [...filter.sourceGuids]
-    }
-    nodes.push(docsNode)
-    sourceNodes.push(docsNode)
-    nextRow++
+  const COL_SOURCES = 30   // leaves: documents, tags, folders, all documents
+  const COL_GROUP = 240    // union of several tags or folders; the subtraction
+  const COL_SUBTRACT = 420 // the subtraction, after a union of excluded tags
+  const COL_COMBINE = 580  // intersect of the groups
+  const ROW_GAP = 90
+  let row = 0
+  const leaf = (node: Omit<DNode, 'id' | 'x' | 'y'>): DNode => {
+    const n: DNode = { ...node, id: uid(), x: COL_SOURCES, y: 30 + row++ * ROW_GAP } as DNode
+    nodes.push(n)
+    return n
   }
-
-  // Create a tag node for each included tag guid
-  if (hasTagGuids) {
-    for (let i = 0; i < filter.tagGuids.length; i++) {
-      const tagGuid = filter.tagGuids[i]
-      const tag = tags.find((t) => t.guid === tagGuid)
-      const tagId = uid()
-      const tagNode: DNode = {
-        id: tagId,
-        kind: 'tag',
-        x: COL_SOURCES,
-        y: 30 + nextRow * ROW_GAP,
-        tagCategoryGuid: tag?.categoryGuid,
-        tagGuid,
-        tagName: tag?.value || tag?.name || t('common.tag')
-      }
-      nodes.push(tagNode)
-      sourceNodes.push(tagNode)
-      nextRow++
-    }
+  const tagLeaf = (tagGuid: string): DNode => {
+    const tag = tags.find((t) => t.guid === tagGuid)
+    return leaf({ kind: 'tag', tagCategoryGuid: tag?.categoryGuid, tagGuid, tagName: tag?.value || tag?.name || t('common.tag') })
   }
+  const op = (inputs: DNode[], setOp: SetOp, x: number): DNode => {
+    const ys = inputs.map((n) => n.y)
+    const n: DNode = { id: uid(), kind: 'setOp', x, y: (Math.min(...ys) + Math.max(...ys)) / 2, setOps: Array(inputs.length - 1).fill(setOp) }
+    nodes.push(n)
+    inputs.forEach((input, i) => conns.push({ id: uid(), from: input.id, to: n.id, toPort: i }))
+    return n
+  }
+  /** One node standing for several: the node itself, or their union. */
+  const anyOf = (leaves: DNode[]): DNode => (leaves.length === 1 ? leaves[0] : op(leaves, 'union', COL_GROUP))
 
-  // Handle tag exclusions: ALL DOCS subtract excluded tags
-  if (hasTagExclude) {
-    const excludeStartRow = nextRow
-
-    // Create ALL DOCS node
-    const allDocsId = uid()
-    const allDocsNode: DNode = {
-      id: allDocsId,
-      kind: 'allDocs',
-      x: COL_SOURCES,
-      y: 30 + nextRow * ROW_GAP
+  let last: DNode
+  if (combine === 'intersect') {
+    const groups: DNode[] = []
+    if (sourceGuids.length > 0) groups.push(leaf({ kind: 'docs', docGuids: [...sourceGuids] }))
+    if (tagGuids.length > 0) groups.push(anyOf(tagGuids.map(tagLeaf)))
+    if (folderGuids.length > 0) groups.push(anyOf(folderGuids.map((folderGuid) => leaf({ kind: 'folder', folderGuid }))))
+    if (excludeGuids.length > 0) {
+      const all = leaf({ kind: 'allDocs' })
+      const excluded = excludeGuids.map(tagLeaf)
+      groups.push(op([all, anyOf(excluded)], 'subtract', excluded.length > 1 ? COL_SUBTRACT : COL_GROUP))
     }
-    nodes.push(allDocsNode)
-    nextRow++
-
-    // Create tag nodes for each excluded tag
-    const excludeTagNodes: DNode[] = []
-    for (let i = 0; i < filter.tagExcludeGuids.length; i++) {
-      const tagGuid = filter.tagExcludeGuids[i]
-      const tag = tags.find((t) => t.guid === tagGuid)
-      const tagId = uid()
-      const tagNode: DNode = {
-        id: tagId,
-        kind: 'tag',
-        x: COL_SOURCES,
-        y: 30 + nextRow * ROW_GAP,
-        tagCategoryGuid: tag?.categoryGuid,
-        tagGuid,
-        tagName: tag?.value || tag?.name || t('common.tag')
-      }
-      nodes.push(tagNode)
-      excludeTagNodes.push(tagNode)
-      nextRow++
-    }
-
-    // If multiple excluded tags, union them first
-    let excludeSourceId: string
-    if (excludeTagNodes.length === 1) {
-      excludeSourceId = excludeTagNodes[0].id
+    last = groups.length === 1 ? groups[0] : op(groups, 'intersect', COL_COMBINE)
+  } else {
+    const included: DNode[] = []
+    if (sourceGuids.length > 0) included.push(leaf({ kind: 'docs', docGuids: [...sourceGuids] }))
+    included.push(...tagGuids.map(tagLeaf))
+    included.push(...folderGuids.map((folderGuid) => leaf({ kind: 'folder', folderGuid })))
+    if (excludeGuids.length === 0) {
+      last = anyOf(included)
     } else {
-      const unionId = uid()
-      // Centre the union op vertically among the excluded tag nodes
-      const firstTagY = excludeTagNodes[0].y
-      const lastTagY = excludeTagNodes[excludeTagNodes.length - 1].y
-      const unionNode: DNode = {
-        id: unionId,
-        kind: 'setOp',
-        x: COL_EXCLUDE_OP,
-        y: (firstTagY + lastTagY) / 2,
-        setOps: Array(excludeTagNodes.length - 1).fill('union' as SetOp)
-      }
-      nodes.push(unionNode)
-      for (let i = 0; i < excludeTagNodes.length; i++) {
-        conns.push({ id: uid(), from: excludeTagNodes[i].id, to: unionId, toPort: i })
-      }
-      excludeSourceId = unionId
+      const from = included.length > 0 ? anyOf(included) : leaf({ kind: 'allDocs' })
+      const excluded = excludeGuids.map(tagLeaf)
+      const minus = excluded.length === 1 ? excluded[0] : op(excluded, 'union', COL_GROUP)
+      last = op([from, minus], 'subtract', included.length > 1 || excluded.length > 1 ? COL_SUBTRACT : COL_GROUP)
     }
-
-    // Subtract excluded tags from ALL DOCS — centre between allDocs and last excluded tag
-    const subtractId = uid()
-    const subtractY = (allDocsNode.y + excludeTagNodes[excludeTagNodes.length - 1].y) / 2
-    const subtractNode: DNode = {
-      id: subtractId,
-      kind: 'setOp',
-      x: excludeTagNodes.length > 1 ? COL_SUBTRACT : COL_EXCLUDE_OP,
-      y: subtractY,
-      setOps: ['subtract' as SetOp]
-    }
-    nodes.push(subtractNode)
-    conns.push({ id: uid(), from: allDocsId, to: subtractId, toPort: 0 })
-    conns.push({ id: uid(), from: excludeSourceId, to: subtractId, toPort: 1 })
-
-    sourceNodes.push(subtractNode)
   }
-
-  // Position result node — vertically centred among all source nodes
-  const allSourceY = sourceNodes.map((n) => n.y)
-  const resultY = allSourceY.length > 0
-    ? (Math.min(...allSourceY) + Math.max(...allSourceY)) / 2
-    : 130
-
-  // Determine result x based on how deep the graph is
-  const maxSourceX = Math.max(...sourceNodes.map((n) => n.x + nodeW(n)))
-  const resultX = sourceNodes.length === 1 && !hasTagExclude
-    ? Math.max(COL_SUBTRACT, maxSourceX + 120)  // simple case: source → result
-    : COL_RESULT
-
-  const resultNode: DNode = { id: 'result', kind: 'result', x: resultX, y: resultY }
-  nodes.push(resultNode)
-
-  // Wire source nodes to result
-  if (sourceNodes.length === 1) {
-    conns.push({ id: uid(), from: sourceNodes[0].id, to: 'result', toPort: 0 })
-  } else if (sourceNodes.length > 1) {
-    // Multiple source nodes: connect via a union set-op node
-    const opId = uid()
-    const combineX = hasTagExclude ? COL_COMBINE : COL_SUBTRACT
-    const opNode: DNode = {
-      id: opId,
-      kind: 'setOp',
-      x: combineX,
-      y: resultY,
-      setOps: Array(sourceNodes.length - 1).fill('union' as SetOp)
-    }
-    nodes.push(opNode)
-    // Shift result further right to make room
-    resultNode.x = combineX + OP_W + 120
-    for (let i = 0; i < sourceNodes.length; i++) {
-      conns.push({ id: uid(), from: sourceNodes[i].id, to: opId, toPort: i })
-    }
-    conns.push({ id: uid(), from: opId, to: 'result', toPort: 0 })
-  }
-
+  const resultX = Math.max(COL_SUBTRACT, last.x + nodeW(last) + 120)
+  nodes.push({ id: 'result', kind: 'result', x: resultX, y: last.y })
+  conns.push({ id: uid(), from: last.id, to: 'result', toPort: 0 })
   return { nodes, conns }
 }
 
@@ -523,6 +422,9 @@ function scopeListItems(items: string[], max = 50): string[] {
 }
 
 interface Props {
+  /** What a filter saved without a graph means (see graphFromFilter):
+   *  a query's parts apply together; an analysis tool's add up. */
+  flatFilter: 'intersect' | 'union'
   sources: DocumentSelectorSource[]
   tags: DocumentSelectorTag[]
   categories: DocumentSelectorCategory[]
@@ -546,10 +448,25 @@ interface Props {
 
 export function DocumentSelector({
   sources, tags, categories, folders, sourceFolder = {}, tagMembers = {},
-  respondentTagMembers = {}, questionTagMembers = {}, surveyEntityLabels = {}, filter, onChange
+  respondentTagMembers = {}, questionTagMembers = {}, surveyEntityLabels = {}, filter, onChange, flatFilter
 }: Props) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // A box's menu (right-click or Shift+F10): connect, disconnect, delete.
+  const [nodeMenu, setNodeMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  /** A box's name, as it reads on the canvas (menus, screen readers). */
+  const nodeName = (n: DNode): string => {
+    if (n.kind === 'docs') return t('queryDesc.docs', { count: n.docGuids?.length || 0 })
+    if (n.kind === 'tag') return n.tagName || t('common.tag')
+    if (n.kind === 'type') return n.typeExt ? categoryLabel(n.typeExt as DocCategory) : kindLabel('type')
+    if (n.kind === 'folder') return folders.find((f) => f.guid === n.folderGuid)?.name || kindLabel('folder')
+    if (n.kind === 'setOp') {
+      const op = n.setOps?.find((o) => o != null)
+      return op ? `${kindLabel('setOp')} — ${setOpTooltip(op)}` : kindLabel('setOp')
+    }
+    return kindLabel(n.kind)
+  }
   const wireRef = useRef<SVGPathElement>(null)
   // Update module-level context so nodeH can compute accurate tag node heights
   _ctxTags = tags
@@ -570,7 +487,7 @@ export function DocumentSelector({
       return filter.graph
     }
     // Synthesize graph from flat sourceGuids/tagGuids when no graph is persisted
-    const synth = graphFromFilter(filter, tags)
+    const synth = graphFromFilter(filter, tags, flatFilter)
     if (synth) {
       advanceUidPast(synth.nodes, synth.conns)
       return synth
@@ -608,7 +525,6 @@ export function DocumentSelector({
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const panRef = useRef(pan)
   panRef.current = pan
-  const [showRecentre, setShowRecentre] = useState(false)
 
   const dragRef = useRef<DragState>(null)
   const nodesRef = useRef(nodes)
@@ -716,6 +632,9 @@ export function DocumentSelector({
       // contentEditable (TipTap rich-text editors), or this window-level
       // handler steals the key from those editors app-wide.
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) return
+      // Only while the keyboard is in the selector (not in a pane beside it).
+      const active = document.activeElement
+      if (active && active !== document.body && !rootRef.current?.contains(active)) return
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete() }
       if ((e.metaKey || e.ctrlKey) && isLetterKey(e, 'c')) doCopy()
       if ((e.metaKey || e.ctrlKey) && isLetterKey(e, 'v')) doPaste()
@@ -736,7 +655,6 @@ export function DocumentSelector({
       e.preventDefault()
       setPan((p) => {
         const next = clampPan(p.x - e.deltaX, p.y - e.deltaY, nodesRef.current, el, nodeW, nodeH)
-        if (next.x !== p.x || next.y !== p.y) setShowRecentre(true)
         return next
       })
     }
@@ -747,7 +665,7 @@ export function DocumentSelector({
   const handleCentre = useCallback(() => {
     const ns = nodesRef.current
     const el = canvasRef.current
-    if (ns.length === 0 || !el) { setPan({ x: 0, y: 0 }); setShowRecentre(false); return }
+    if (ns.length === 0 || !el) { setPan({ x: 0, y: 0 }); return }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
     for (const n of ns) {
       minX = Math.min(minX, n.x)
@@ -758,7 +676,6 @@ export function DocumentSelector({
     const cx = (minX + maxX) / 2
     const cy = (minY + maxY) / 2
     setPan({ x: el.clientWidth / 2 - cx, y: el.clientHeight / 2 - cy })
-    setShowRecentre(false)
   }, [])
 
   // Auto-centre on mount so a loaded selector graph (e.g. one
@@ -770,6 +687,12 @@ export function DocumentSelector({
   }, [])
 
   /* --- notify parent --- */
+  // The parent's onChange, latest: the effect below reports a new filter
+  // when the graph or its data changes, not whenever the parent re-renders
+  // with a fresh callback.
+  const onChangeRef = useRef(onChange)
+  useEffect(() => { onChangeRef.current = onChange })
+
   useEffect(() => {
     const resolved = resolveDocGraph(nodes, conns, docGraphData)
     // Emit the tag guids the graph used (include/exclude) alongside the
@@ -797,8 +720,8 @@ export function DocumentSelector({
       questionScope: inSelection(questionScope),
       respondentScope: inSelection(respondentScope)
     }
-    onChange(newFilter)
-  }, [nodes, conns, sources, tagMembers, folders, sourceFolder, questionScope, respondentScope])
+    onChangeRef.current(newFilter)
+  }, [nodes, conns, docGraphData, questionScope, respondentScope])
 
   /* --- survey questions & respondents --- */
   const setSurveyScope = useCallback((kind: 'questions' | 'respondents', surveyGuid: string, ids: string[]) => {
@@ -888,7 +811,7 @@ export function DocumentSelector({
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
     return () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp) }
-  }, [cpos, setDrag, updateWire])
+  }, [cpos, selNodes, setDrag, updateWire])
 
   /* --- port mousedown --- */
   const portDown = useCallback((e: React.MouseEvent, nodeId: string, side: 'out' | 'in', idx: number) => {
@@ -936,7 +859,7 @@ export function DocumentSelector({
     }
 
     setDrag({ t: 'node', id: nodeId, ox: mx - n.x, oy: my - n.y })
-  }, [cpos, setDrag, updateWire])
+  }, [cpos, selNodes, setDrag, updateWire])
 
   /* --- connection click --- */
   const connClick = useCallback((e: React.MouseEvent, connId: string) => {
@@ -952,7 +875,7 @@ export function DocumentSelector({
     const [mx, my] = cpos(e)
     setDrag({ t: 'marquee', sx: mx, sy: my, cx: mx, cy: my })
     dragRef.current = { t: 'marquee', sx: mx, sy: my, cx: mx, cy: my }
-  }, [cpos])
+  }, [cpos, setDrag])
 
   /* --- HTML5 drag-and-drop: accept docs, tags, and toolbar nodes --- */
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -1051,7 +974,7 @@ export function DocumentSelector({
         ])
       } catch { /* ignore */ }
     }
-  }, [cpos, tags])
+  }, [categories, cpos, t, tags])
 
   /* --- source name lookup --- */
   const sourceMap = useMemo(() => {
@@ -1128,12 +1051,53 @@ export function DocumentSelector({
       result.set(sg, { respondents: sortNames(rNames), questions: sortNames(qNames) })
     }
     return result
-  }, [nodes, conns, tagMembers, respondentTagMembers, questionTagMembers, surveyEntityLabels])
+  }, [nodes, conns, tagMembers, respondentTagMembers, questionTagMembers, surveyEntityLabels, t])
+
+  /* --- a box's menu --- */
+  useEffect(() => {
+    if (!nodeMenu) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.context-menu')) setNodeMenu(null)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [nodeMenu])
+  const menuNode = nodeMenu ? nodes.find((n) => n.id === nodeMenu.id) : undefined
+
+  /* --- a Documents box's documents --- */
+  const removeDocFromNode = useCallback((nodeId: string, guid: string) => {
+    setNodes((p) => p.map((nd) => (nd.id === nodeId ? { ...nd, docGuids: (nd.docGuids || []).filter((g) => g !== guid) } : nd)))
+  }, [])
+  const isDocsDrag = (e: React.DragEvent) =>
+    e.dataTransfer.types.includes('application/x-magnolia-docs') ||
+    e.dataTransfer.types.includes('application/x-magnolia-doc') ||
+    e.dataTransfer.types.includes('application/x-magnolia-doc-reorder')
+  /** Documents dropped (or pasted, from the keyboard) anywhere on the box. */
+  const dropDocsOnNode = (e: React.DragEvent, nodeId: string) => {
+    if (!isDocsDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const multi = e.dataTransfer.getData('application/x-magnolia-docs')
+    const single = e.dataTransfer.getData('application/x-magnolia-doc-reorder') || e.dataTransfer.getData('application/x-magnolia-doc')
+    let guids: string[] = []
+    try {
+      if (multi) guids = JSON.parse(multi)
+      else if (single && single.startsWith('{')) guids = [JSON.parse(single).guid]
+      else if (single) guids = [single]
+    } catch { /* ignore */ }
+    if (guids.length === 0) return
+    setNodes((p) => p.map((nd) => {
+      if (nd.id !== nodeId) return nd
+      const existing = new Set(nd.docGuids || [])
+      return { ...nd, docGuids: [...(nd.docGuids || []), ...guids.filter((g) => !existing.has(g))] }
+    }))
+  }
 
   /* ═══ Render ═══ */
 
   return (
     <div
+      ref={rootRef}
       onDragOver={(e) => {
         if (mayBeSurveyEntityDrag(e)) {
           e.preventDefault()
@@ -1207,6 +1171,7 @@ export function DocumentSelector({
       <div style={{ display: 'flex', gap: 10 }}>
       <div
         ref={canvasRef}
+        {...dropZone(t('docSelector.canvas'))}
         onClick={canvasClick}
         onMouseDown={canvasMouseDown}
         onDragOver={handleDragOver}
@@ -1301,7 +1266,39 @@ export function DocumentSelector({
             <div
               key={node.id}
               title={kindTooltip(node.kind)}
+              // From the keyboard: Tab reaches it, the arrows move it (Shift:
+              // further), Delete deletes it, Shift+F10 connects it.
+              tabIndex={0}
+              role="group"
+              data-selector-node={node.id}
+              aria-label={nodeName(node)}
+              aria-description={[
+                inConns.length ? t('queryBuilder.takes', { names: inConns.map((c) => nodes.find((n) => n.id === c.from)).filter(Boolean).map((n) => nodeName(n!)).join(', ') }) : '',
+                conns.some((c) => c.from === node.id) ? t('queryBuilder.goesTo', { names: conns.filter((c) => c.from === node.id).map((c) => nodes.find((n) => n.id === c.to)).filter(Boolean).map((n) => nodeName(n!)).join(', ') }) : '',
+                t('queryBuilder.boxKeysHint')
+              ].filter(Boolean).join(' ')}
+              onFocus={(e) => {
+                // Keyboard focus selects it (a click selects as it always has).
+                if (e.target !== e.currentTarget || !e.currentTarget.matches(':focus-visible')) return
+                if (!selNodes.has(node.id)) setSelNodes(new Set([node.id]))
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]
+                if (!d) return
+                e.preventDefault()
+                const step = e.shiftKey ? 50 : 10
+                setNodes((p) => p.map((n) => (n.id === node.id ? { ...n, x: Math.max(0, n.x + d[0] * step), y: Math.max(0, n.y + d[1] * step) } : n)))
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setSelNodes(new Set([node.id]))
+                setNodeMenu({ id: node.id, x: e.clientX, y: e.clientY })
+              }}
               onMouseDown={(e) => nodeDown(e, node.id)}
+              onDragOver={node.kind === 'docs' ? (e) => { if (isDocsDrag(e)) { e.preventDefault(); e.stopPropagation() } } : undefined}
+              onDrop={node.kind === 'docs' ? (e) => dropDocsOnNode(e, node.id) : undefined}
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
@@ -1354,20 +1351,19 @@ export function DocumentSelector({
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {sourceMap.get(guid) || t('docSelector.deletedDocument')}
                       </span>
-                      <span
+                      <button
+                        type="button"
+                        aria-label={t('docSelector.removeDoc', { name: sourceMap.get(guid) || t('docSelector.deletedDocument') })}
+                        title={t('docSelector.removeDoc', { name: sourceMap.get(guid) || t('docSelector.deletedDocument') })}
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation()
-                          setNodes((p) => p.map((nd) =>
-                            nd.id === node.id
-                              ? { ...nd, docGuids: (nd.docGuids || []).filter((g) => g !== guid) }
-                              : nd
-                          ))
+                          removeDocFromNode(node.id, guid)
                         }}
-                        style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0, marginInlineStart: 2 }}
+                        style={{ background: 'transparent', border: 'none', padding: 0, font: 'inherit', fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0, marginInlineStart: 2 }}
                       >
                         <Icon icon={faXmark} />
-                      </span>
+                      </button>
                     </div>
                   ))}
                   {(node.docGuids?.length || 0) > MAX_VISIBLE_DOCS && (
@@ -1377,34 +1373,6 @@ export function DocumentSelector({
                   )}
                   <div
                     onMouseDown={(e) => e.stopPropagation()}
-                    onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes('application/x-magnolia-docs') ||
-                          e.dataTransfer.types.includes('application/x-magnolia-doc') ||
-                          e.dataTransfer.types.includes('application/x-magnolia-doc-reorder')) {
-                        e.preventDefault()
-                        e.stopPropagation()
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      const multi = e.dataTransfer.getData('application/x-magnolia-docs')
-                      const single = e.dataTransfer.getData('application/x-magnolia-doc-reorder') || e.dataTransfer.getData('application/x-magnolia-doc')
-                      let guids: string[] = []
-                      try {
-                        if (multi) guids = JSON.parse(multi)
-                        else if (single && single.startsWith('{')) guids = [JSON.parse(single).guid]
-                        else if (single) guids = [single]
-                      } catch { /* ignore */ }
-                      if (guids.length > 0) {
-                        setNodes((p) => p.map((nd) => {
-                          if (nd.id !== node.id) return nd
-                          const existing = new Set(nd.docGuids || [])
-                          const newGuids = guids.filter((g) => !existing.has(g))
-                          return { ...nd, docGuids: [...(nd.docGuids || []), ...newGuids] }
-                        }))
-                      }
-                    }}
                     style={{
                       height: DROP_ZONE_H, lineHeight: `${DROP_ZONE_H}px`,
                       textAlign: 'center', fontSize: 8, color: 'var(--text-muted)',
@@ -1554,6 +1522,7 @@ export function DocumentSelector({
                   <div style={{ padding: '0 6px 4px', pointerEvents: 'auto' }}>
                     {/* 1. Category */}
                     <select
+                      aria-label={t('docSelector.categoryLabel')}
                       value={effectiveCatGuid || '__uncat__'}
                       onChange={(e) => {
                         const val = e.target.value
@@ -1616,6 +1585,7 @@ export function DocumentSelector({
 
                     {/* 3. Value 1 */}
                     {!dateRange && <select
+                      aria-label={t('docSelector.valueLabel')}
                       value={node.tagGuid || ''}
                       onChange={(e) => {
                         const val = e.target.value
@@ -1645,6 +1615,7 @@ export function DocumentSelector({
                       <>
                       <div style={{ textAlign: 'center', fontSize: 8, color: 'var(--text-muted)', fontStyle: 'italic', marginTop: 2, lineHeight: '12px' }}>{t('docSelector.and')}</div>
                       <select
+                        aria-label={t('docSelector.value2Label')}
                         value={node.tagGuid2 || ''}
                         onChange={(e) => {
                           setNodes((p) => p.map((nd) =>
@@ -1670,6 +1641,7 @@ export function DocumentSelector({
               {node.kind === 'type' && (
                 <div style={{ padding: '0 6px 4px', pointerEvents: 'auto' }}>
                   <select
+                    aria-label={t('docSelector.typeLabel')}
                     value={node.typeExt || ''}
                     onChange={(e) => {
                       setNodes((p) => p.map((nd) =>
@@ -1698,6 +1670,7 @@ export function DocumentSelector({
               {node.kind === 'folder' && (
                 <div style={{ padding: '0 6px 4px', pointerEvents: 'auto' }}>
                   <select
+                    aria-label={t('docSelector.folderLabel')}
                     value={node.folderGuid || ''}
                     onChange={(e) => {
                       setNodes((p) => p.map((nd) =>
@@ -1748,6 +1721,7 @@ export function DocumentSelector({
                     items.push(
                       <div key={`op-${i}`} style={{ height: LABEL_H, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
                         <select
+                          aria-label={t('queryBuilder.operatorLabel')}
                           value={op || ''}
                           title={op ? setOpTooltip(op) : t('queryBuilder.selectOperator')}
                           onChange={(e) => {
@@ -1777,7 +1751,10 @@ export function DocumentSelector({
                           <option value="subtract">{t('docSelector.opOption.subtract')}</option>
                         </select>
                         {ops.length > 1 && (
-                          <span
+                          <button
+                            type="button"
+                            aria-label={t('queryBuilder.removeInputN', { n: (opIdx === 0 ? 0 : opIdx + 1) + 1 })}
+                            title={t('queryBuilder.removeInput')}
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation()
@@ -1793,10 +1770,10 @@ export function DocumentSelector({
                                   .map((c) => c.to === node.id && c.toPort > removedPort ? { ...c, toPort: c.toPort - 1 } : c)
                               )
                             }}
-                            style={{ fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', lineHeight: 1, opacity: 0.6 }}
+                            style={{ background: 'transparent', border: 'none', padding: 0, font: 'inherit', fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer', lineHeight: 1, opacity: 0.6 }}
                           >
                             <Icon icon={faXmark} />
-                          </span>
+                          </button>
                         )}
                       </div>
                     )
@@ -1894,9 +1871,8 @@ export function DocumentSelector({
         </svg>
         </div>{/* end pan wrapper */}
 
-        {/* Re-centre button — always visible so the user can snap back
-            even when the canvas hasn't been panned far enough to trip
-            the showRecentre heuristic. */}
+        {/* Re-centre button — always visible, so the user can snap back
+            however far the canvas has been panned. */}
         <button
           onClick={(e) => { e.stopPropagation(); handleCentre() }}
           style={{
@@ -2011,6 +1987,79 @@ export function DocumentSelector({
           ? t('queryBuilder.statusSelected', { count: selNodes.size, copy: modKey('C'), paste: modKey('V') })
           : t('docSelector.statusHint')}
       </div>
+      {/* A box's menu: what its output can go to, its connections, delete. */}
+      {nodeMenu && menuNode && (() => {
+        const done = () => setNodeMenu(null)
+        const targets = menuNode.kind === 'result' ? [] : nodes.filter((n) => n.id !== menuNode.id && inputSlots(n) > 0 && !wouldCycle(menuNode.id, n.id, conns))
+        const linked = conns.filter((c) => c.from === menuNode.id || c.to === menuNode.id)
+        return (
+          <div className="context-menu" style={{ left: nodeMenu.x, top: nodeMenu.y, position: 'fixed', zIndex: 1000 }} onClick={(e) => e.stopPropagation()}>
+            {targets.length > 0 && (
+              <div style={{ padding: '4px 14px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>{t('queryBuilder.connectTo')}</div>
+            )}
+            {targets.flatMap((n) => {
+              const slots = inputSlots(n)
+              return Array.from({ length: slots }, (_, i) => {
+                const taken = conns.find((c) => c.to === n.id && c.toPort === i)
+                if (taken && taken.from === menuNode.id) return null
+                const takenBy = taken ? nodes.find((x) => x.id === taken.from) : undefined
+                return (
+                  <div
+                    key={n.id + ':' + i}
+                    className="context-menu-item"
+                    onClick={() => {
+                      setConns((p) => [...p.filter((c) => !(c.to === n.id && c.toPort === i)), { id: uid(), from: menuNode.id, to: n.id, toPort: i }])
+                      done()
+                    }}
+                  >
+                    {nodeName(n)}{slots > 1 ? ` — ${t('queryBuilder.inputN', { n: i + 1 })}` : ''}
+                    {takenBy ? ` (${t('queryBuilder.replaces', { name: nodeName(takenBy) })})` : ''}
+                  </div>
+                )
+              })
+            })}
+            {menuNode.kind === 'docs' && (menuNode.docGuids?.length ?? 0) > 0 && (
+              <>
+                {targets.length > 0 && <div className="context-menu-separator" />}
+                <div style={{ padding: '4px 14px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>{t('docSelector.documentsInBox')}</div>
+                <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+                  {(menuNode.docGuids ?? []).map((g) => (
+                    <div key={'doc-' + g} className="context-menu-item" onClick={() => { removeDocFromNode(menuNode.id, g); done() }}>
+                      {t('docSelector.removeDoc', { name: sourceMap.get(g) || t('docSelector.deletedDocument') })}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {linked.length > 0 && <div className="context-menu-separator" />}
+            {linked.map((c) => {
+              const other = nodes.find((n) => n.id === (c.from === menuNode.id ? c.to : c.from))
+              return (
+                <div key={c.id} className="context-menu-item" onClick={() => { setConns((p) => p.filter((x) => x.id !== c.id)); done() }}>
+                  {t('queryBuilder.disconnectFrom', { name: other ? nodeName(other) : '' })}
+                </div>
+              )
+            })}
+            {menuNode.kind !== 'result' && (
+              <>
+                <div className="context-menu-separator" />
+                <div
+                  className="context-menu-item"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => {
+                    setConns((p) => p.filter((c) => c.from !== menuNode.id && c.to !== menuNode.id))
+                    setNodes((p) => p.filter((n) => n.id !== menuNode.id))
+                    setSelNodes(new Set())
+                    done()
+                  }}
+                >
+                  {t('common.delete')}
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }

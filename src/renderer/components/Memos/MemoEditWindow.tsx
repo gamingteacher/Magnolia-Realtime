@@ -53,7 +53,7 @@ export function MemoEditWindow() {
       modifiedDateTime: new Date().toISOString()
     }
     // Send with isNew flag so the main window knows whether to create or update
-    window.api.sendMemoUpdate({ ...updated, _isNew: isNew } as any)
+    window.api.sendMemoUpdate({ ...updated, _isNew: isNew })
     setMemo(updated)
     setIsNew(false) // After first save, subsequent saves are updates
     setDirty(false)
@@ -64,15 +64,15 @@ export function MemoEditWindow() {
     setTimeout(() => window.close(), 200)
   }, [handleSave])
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = useCallback(async () => {
     if (!memo) return
-    if (!window.confirm(t('memoEdit.deleteConfirm', { title: memo.title || t('common.untitled') }))) return
+    if (!(await window.api.askConfirm(t('memoEdit.deleteConfirm', { title: memo.title || t('common.untitled') }), t('common.delete')))) return
     // For an unsaved draft (isNew), there's nothing to remove from the
     // store yet — just close. Otherwise tell the main window to drop
     // it and propagate to anything that references the memo.
     if (!isNew) window.api.sendMemoDelete(memo.guid)
     window.close()
-  }, [memo, isNew])
+  }, [memo, t, isNew])
 
   if (!memo) {
     return (
@@ -115,7 +115,7 @@ export function MemoEditWindow() {
           }}
         />
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-          <MarkdownEditor value={content} onChange={handleContentChange} />
+          <MarkdownEditor value={content} onChange={handleContentChange} label={t('memos.memoHeading')} />
         </div>
       </div>
 

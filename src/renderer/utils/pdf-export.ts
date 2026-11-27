@@ -28,6 +28,8 @@
 // share the renderer's file-serving context, so it can't resolve a
 // relative URL.
 import magnoliaSvg from '../assets/magnoliaqda.svg?raw'
+import { errorMessage } from './error-message'
+import { t } from '../i18n'
 
 const MAGNOLIA_LOGO_DATA_URI = `data:image/svg+xml;base64,${btoa(magnoliaSvg)}`
 
@@ -79,15 +81,25 @@ export function exportPdfWithHeader(
   defaultName: string,
   dialogTitle?: string,
   headerTemplate?: string,
-  footerTemplate?: string
+  footerTemplate?: string,
+  script?: string
 ): Promise<string | null> {
-  return window.api.exportPdf(
-    html,
-    defaultName,
-    dialogTitle,
-    headerTemplate ?? MAGNOLIA_PDF_HEADER_TEMPLATE,
-    footerTemplate ?? MAGNOLIA_PDF_FOOTER_TEMPLATE
-  )
+  // A PDF that couldn't be made says why, whatever is being exported
+  // (a report's failure on Linux went only to the console: GitHub #38).
+  return window.api
+    .exportPdf(
+      html,
+      defaultName,
+      dialogTitle,
+      headerTemplate ?? MAGNOLIA_PDF_HEADER_TEMPLATE,
+      footerTemplate ?? MAGNOLIA_PDF_FOOTER_TEMPLATE,
+      script
+    )
+    .catch((err: unknown) => {
+      console.error('PDF export failed:', err)
+      void window.api.showMessage(t('codedPdf.failed', { detail: errorMessage(err) }), 'error')
+      return null
+    })
 }
 
 // ── Shared page layout ─────────────────────────────────────────────
@@ -114,7 +126,7 @@ export function escHtml(s: string): string {
 const BASE_PDF_CSS = `
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #222; line-height: 1.5; margin: 0; }
   h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
-  .subtitle { font-size: 11px; color: #888; margin-bottom: 20px; }
+  .subtitle { font-size: 11px; color: #666; margin-bottom: 20px; }
   .section-heading { font-size: 12px; font-weight: 600; color: #555; margin: 24px 0 8px 0; }
   table { width: 100%; border-collapse: collapse; font-size: 11px; }
   th { text-align: start; padding: 6px 10px; border-bottom: 1px solid #ccc; font-weight: 600; font-size: 10px; color: #888; }
@@ -124,8 +136,8 @@ const BASE_PDF_CSS = `
   pre { background: #f3f4f6; padding: 6px; border-radius: 3px; overflow-x: auto; margin: 0 0 6px; }
   pre code { background: none; padding: 0; }
   blockquote { border-inline-start: 2px solid #ddd; margin: 0 0 6px; padding: 2px 0 2px 10px; color: #666; }
-  .muted { color: #888; }
-  .empty { color: #aaa; font-style: italic; font-size: 10.5px; }
+  .muted { color: #666; }
+  .empty { color: #767676; font-style: italic; font-size: 10.5px; }
 `
 
 export interface PdfDocumentOptions {

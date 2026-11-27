@@ -37,6 +37,13 @@ interface ProjectState {
    *  tracks who actually holds the lock right now; this is just "should
    *  the dialog be showing." */
   checkoutConflictMarker: CheckoutMarker | null
+  /** Who saved the open project ("Magnolia 3.0.0") when that was a newer
+   *  Magnolia, in a format this one may not fully understand: it's open
+   *  read-only (see NewerFormatAlert). Null for every other project. */
+  newerFormat: string | null
+  /** Whether NewerFormatAlert is showing: from opening, and again at each
+   *  refused edit. */
+  newerFormatNotice: boolean
 
   createNewProject: () => void
   loadProject: (data: {
@@ -67,6 +74,9 @@ interface ProjectState {
    *  caller read it, but the implicit form always reflects this instant). */
   promptCheckoutConflict: (marker?: CheckoutMarker | null) => void
   dismissCheckoutConflict: () => void
+  /** Set when a project opens: who saved it, if a newer Magnolia did. */
+  setNewerFormat: (savedBy: string | null) => void
+  dismissNewerFormatNotice: () => void
 }
 
 const defaultUserGuid = generateGuid()
@@ -77,6 +87,9 @@ const defaultUserGuid = generateGuid()
 export function isUntitledName(name: string): boolean {
   return name === 'Untitled Project' || name === t('project.untitled')
 }
+
+/** When the read-only alert was last closed (see markDirty). */
+let newerFormatDismissedAt = 0
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
   name: 'Untitled Project',
@@ -90,6 +103,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   savedAnalyses: [],
   checkoutMarker: null,
   checkoutConflictMarker: null,
+  newerFormat: null,
+  newerFormatNotice: false,
 
   createNewProject: () => {
     const userGuid = generateGuid()
@@ -106,7 +121,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       isDirty: false,
       savedAnalyses: [],
       checkoutMarker: null,
-      checkoutConflictMarker: null
+      checkoutConflictMarker: null,
+      newerFormat: null,
+      newerFormatNotice: false
     })
   },
 
@@ -122,7 +139,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       modifiedDateTime: data.modifiedDateTime,
       filePath: data.filePath ?? null,
       isDirty: false,
-      savedAnalyses: data.savedAnalyses ?? []
+      savedAnalyses: data.savedAnalyses ?? [],
+      // An opened project's is set once it's loaded (setNewerFormat).
+      newerFormat: null,
+      newerFormatNotice: false
     }),
 
   setFilePath: (path) =>
@@ -158,6 +178,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   // hazard — the outer updater's stale returned snapshot would win the
   // Object.assign merge and silently clobber the inner call's update.
   markDirty: () => {
+    // Read-only (saved by a newer Magnolia): the edit stays unsaved, and
+    // the alert says why again (not more than once a minute: it's a
+    // dialog, and an edit is often a keystroke).
+    if (get().newerFormat) {
+      if (Date.now() - newerFormatDismissedAt > 60_000) set({ newerFormatNotice: true })
+      return
+    }
     const marker = get().checkoutMarker
     if (marker) {
       const myName = usePreferencesStore.getState().userName.trim()
@@ -178,7 +205,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       const target = marker !== undefined ? marker : state.checkoutMarker
       return target ? { checkoutConflictMarker: target } : state
     }),
-  dismissCheckoutConflict: () => set({ checkoutConflictMarker: null })
+  dismissCheckoutConflict: () => set({ checkoutConflictMarker: null }),
+  setNewerFormat: (savedBy) => set({ newerFormat: savedBy, newerFormatNotice: !!savedBy }),
+  dismissNewerFormatNotice: () => {
+    newerFormatDismissedAt = Date.now()
+    set({ newerFormatNotice: false })
+  }
 }))
 
 makeHmrSafe('projectStore', useProjectStore)

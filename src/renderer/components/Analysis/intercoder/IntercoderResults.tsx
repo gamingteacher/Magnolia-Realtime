@@ -38,6 +38,7 @@ import {
   type Passage,
   type Segment
 } from './intercoder-model'
+import { gridCell, useGridKeyboard } from '../../../utils/use-grid-keyboard'
 import {
   metricColumns,
   metricValue,
@@ -57,6 +58,8 @@ import {
   type IntercoderSnapshot,
   type MetricCol
 } from './intercoder-tables'
+import { keyActivate } from '../../../utils/key-activate'
+import type { SourceFormatData } from '../../../models/types'
 
 const CONTEXT = 60
 
@@ -87,6 +90,10 @@ export interface IntercoderResultsData {
   drillData: DrillData | null
 }
 
+/** What the popped-out results window is sent: the results, and the
+ *  window's title and theme. */
+export type IntercoderWindowData = IntercoderResultsData & { title: string; theme: string }
+
 interface Props extends IntercoderResultsData {
   /** The scrolling area the results are in. */
   scroller: HTMLElement | null
@@ -101,6 +108,7 @@ interface Props extends IntercoderResultsData {
 
 export function IntercoderResults(p: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.intercoderAgreement.label'))
   const tint = useIconTint()
   const { snapshot, view, measure, threshold, showingSaved, byCoderOffered, drill, scroller } = p
   const expandedSet = useMemo(() => new Set(p.expanded), [p.expanded])
@@ -159,6 +167,8 @@ export function IntercoderResults(p: Props) {
   // Where each column's group (all coders, a pair, a coder) starts and ends.
   const groupStarts = cols.map((c, i) => i === 0 || columnGroup(cols[i - 1]) !== columnGroup(c))
   const groupEnds = cols.map((c, i) => i === cols.length - 1 || columnGroup(cols[i + 1]) !== columnGroup(c))
+  // The measured cells exist only once there's a snapshot to show.
+  const hasSnapshot = snapshot !== null
   // The header's first row, measured so the second sticks just below it.
   const headRowRef = useRef<HTMLTableRowElement>(null)
   const [headRowHeight, setHeadRowHeight] = useState(0)
@@ -170,7 +180,7 @@ export function IntercoderResults(p: Props) {
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [snapshot !== null])
+  }, [hasSnapshot])
   // The all-coders column stays beside the code column when the table
   // scrolls sideways: each pair or coder is read against it (a coder's
   // "Alpha without" against everyone's alpha). Measure the code column
@@ -186,7 +196,7 @@ export function IntercoderResults(p: Props) {
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [snapshot !== null])
+  }, [hasSnapshot])
   const pinned = (top?: number): React.CSSProperties => ({
     position: 'sticky', insetInlineStart: codeColWidth, borderInlineEnd: '1px solid var(--border-color)',
     ...(top === undefined ? { zIndex: 1 } : { top, zIndex: 3 })
@@ -280,7 +290,7 @@ export function IntercoderResults(p: Props) {
       // to the box's top and the code column to its side. The tool
       // itself only ever scrolls up and down.
       <div ref={tableBoxRef} style={{ overflow: 'auto', maxHeight: drill && !showingSaved ? drillTableHeight(scrollerHeight) : 'max(240px, calc(100vh - 200px))', background: 'var(--bg-panel)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
-        <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12, minWidth: '100%' }}>
+        <table {...tableKeys} style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 11, minWidth: '100%' }}>
           <thead>
             <tr ref={headRowRef}>
               <th ref={codeHeadRef} data-pinned="" rowSpan={2} style={{ ...headStyle, ...stickyHead(0), insetInlineStart: 0, zIndex: 3, borderInlineEnd: '1px solid var(--border-color)', textAlign: 'start', minWidth: 220, cursor: 'help' }} title={t('intercoder.codeTitle')}>{t('intercoder.code')}</th>
@@ -301,14 +311,16 @@ export function IntercoderResults(p: Props) {
               return (
                 <tr key={`${r.kind}|${r.codeKey ?? ''}|${r.docKey ?? ''}`} style={{ background: r.kind === 'overall' ? 'var(--bg-secondary)' : undefined }}>
                   <td style={{
-                    ...cellStyle, textAlign: 'start', paddingInlineStart: r.kind === 'doc' ? 34 : 8, fontWeight: r.kind === 'overall' ? 600 : undefined,
+                    ...cellStyle, textAlign: 'start', paddingInlineStart: r.kind === 'doc' ? 34 : 8,
+                    // As in the other tools: a code's name semi-bold, the overall row (their Total) bold.
+                    fontWeight: r.kind === 'overall' ? 700 : isCode ? 600 : undefined,
                     // The code names stay in view when the table scrolls sideways.
                     position: 'sticky', insetInlineStart: 0, zIndex: 1, borderInlineEnd: '1px solid var(--border-color)',
                     background: r.kind === 'overall' ? 'var(--bg-secondary)' : 'var(--bg-panel)'
                   }} title={r.title ?? r.label}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                       {isCode && (
-                        <span onClick={() => p.onToggleExpanded(r.codeKey!)} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', width: 10 }} title={t('intercoder.showDocuments')}>
+                        <span {...keyActivate({ expanded: expandedSet.has(r.codeKey!) })} onClick={() => p.onToggleExpanded(r.codeKey!)} style={{ cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', width: 10 }} title={t('intercoder.showDocuments')}>
                           <Icon icon={expandedSet.has(r.codeKey!) ? faChevronDown : faChevronRight} style={{ fontSize: 10 }} />
                         </span>
                       )}
@@ -325,7 +337,7 @@ export function IntercoderResults(p: Props) {
                     const clickable = !showingSaved && r.kind !== 'overall' && c.pair !== null && r.codeKey
                     const isSel = !!drill && c.pair === drill.pair && r.codeKey === drill.codeKey && (r.docKey ?? null) === drill.docKey
                     return (
-                      <td
+                      <td {...gridCell()}
                         key={i}
                         onClick={clickable ? () => p.onDrill({ codeKey: r.codeKey!, docKey: r.docKey ?? null, pair: c.pair! }) : undefined}
                         data-selected={isSel && groupStarts[i] ? '' : undefined}
@@ -335,7 +347,8 @@ export function IntercoderResults(p: Props) {
                           textAlign: 'center',
                           cursor: clickable ? 'pointer' : undefined,
                           color: v === null ? 'var(--text-muted)' : undefined,
-                          fontWeight: isCode || r.kind === 'overall' ? 600 : undefined,
+                          // Numbers regular, the overall row's bold (as other tools' totals).
+                          fontWeight: r.kind === 'overall' ? 700 : undefined,
                           // A line before each group's columns (all coders, a pair, a coder).
                           // (The first column's line is the code column's own edge.)
                           // (Not after the pinned column, which has its own.)
@@ -489,7 +502,7 @@ function DrillDown({ coders, docs, code, pair, measure, threshold, onClose }: {
           <input type="checkbox" checked={showAgreed} onChange={(e) => setShowAgreed(e.target.checked)} />
           {t('intercoder.showAgreed')}
         </label>
-        <span onClick={onClose} title={t('common.close')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 11 }} /></span>
+        <span {...keyActivate({ label: t('common.close') })} onClick={onClose} title={t('common.close')} style={xStyle}><Icon icon={faXmark} style={{ fontSize: 11 }} /></span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
         <div style={{ padding: '6px 10px' }}>{first.label}</div>
@@ -545,7 +558,7 @@ function PassageView({ coder, doc, passage, segs, colour }: {
     // falls in the passage (as Query Results shows it), with the lines in
     // this coder's ranges highlighted.
     const transcript = source ? coder.sourceContents[source.guid] ?? '' : ''
-    const lineTimes = (source?.formatData as { lineTimes?: Record<string, number> } | undefined)?.lineTimes
+    const lineTimes = source?.formatData?.lineTimes
     if (transcript && lineTimes) {
       const inRange = (secs: number, from: number, to: number) => secs * 1000 >= from - 0.5 && secs * 1000 < to - 0.1
       const lines = transcript.split('\n')
@@ -629,7 +642,7 @@ function TextSnippet({ text, passage, segs, colour }: { text: string; passage: P
 function RegionPreview({ coder, sourceType, formatData, passage, segs, colour }: {
   coder: CoderProject
   sourceType?: string
-  formatData: unknown
+  formatData: SourceFormatData | undefined
   passage: Passage
   segs: Segment[]
   colour: string
@@ -642,7 +655,7 @@ function RegionPreview({ coder, sourceType, formatData, passage, segs, colour }:
     setImg(null)
     if (coder.filePath) return
     const field = mediaPathField(sourceType)
-    const handle = field ? (formatData as Record<string, unknown> | undefined)?.[field] : undefined
+    const handle = field ? formatData?.[field] : undefined
     if (typeof handle !== 'string') return
     let cancelled = false
     const opts = { filePath: handle, x: view.x, y: view.y, width: view.w, height: view.h }
@@ -651,7 +664,6 @@ function RegionPreview({ coder, sourceType, formatData, passage, segs, colour }:
       : renderImageRegionThumbnail(opts)
     p.then((url) => { if (!cancelled) setImg(url) }).catch(() => {})
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coder.filePath, sourceType, formatData, passage.line, view.x, view.y, view.w, view.h])
   const maxW = 320
   const scale = Math.min(maxW / view.w, 200 / view.h)

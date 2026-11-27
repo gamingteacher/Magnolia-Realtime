@@ -88,7 +88,9 @@
       "github": "GitHub の Magnolia",
       "sponsor": "Magnolia を支援…",
       "aboutCredits": "無料でオープンソースの質的データ分析ソフトウェア。",
-      "aboutBuiltWith": "Tauri、Rust、React、TipTap、PDF.js で作られています。アイコンは Lucide。"
+      "aboutBuiltWith": "Tauri、Rust、React、TipTap、PDF.js で作られています。アイコンは Lucide。",
+      "diagnostics": "診断情報…",
+      "aiAssistance": "AI 支援"
     },
     "dialog": {
       "openProject": "QDPX プロジェクトを開く",
@@ -111,7 +113,14 @@
       "codebookFileName": "コードブック",
       "importCodebook": "コードブックを読み込む",
       "qdcCodebook": "REFI-QDA コードブック",
-      "exportPdf": "PDF として書き出す"
+      "exportPdf": "PDF として書き出す",
+      "unsavedTitle": "最新の変更を保存できませんでした",
+      "unsavedMessage": "「{{name}}」への最新の変更を保存できませんでした：{{error}}\n\n今ほかのプロジェクトを開くと、これらの変更は失われます。",
+      "unsavedMessageClose": "「{{name}}」への最新の変更を保存できませんでした：{{error}}\n\n今閉じると、これらの変更は失われます。",
+      "unsavedLockedBy": "{{name}} さんが現在このプロジェクトを操作しています",
+      "openAnyway": "このまま開く",
+      "closeAnyway": "このまま閉じる",
+      "cancel": "キャンセル"
     },
     "import": {
       "legacyDoc": "古い Microsoft Word の .doc ファイルには対応していません。Word でファイルを開き、.docx として保存してください。",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 でドキュメントをプリントできませんでした",
       "pdfTimedOut": "PDF へのプリントがタイムアウトしました",
       "noWindow": "プリント用ウインドウを作成できませんでした：{{detail}}",
-      "noPdf": "プリントで PDF が作成されませんでした：{{detail}}"
+      "noPdf": "プリントで PDF が作成されませんでした：{{detail}}",
+      "noFilePrinter": "Magnolia はシステムの「ファイルに出力」プリンターで PDF を作成しますが、見つかりませんでした。システムの GTK 印刷サポートをインストールして、もう一度お試しください。"
     },
     "core": {
       "stage": {
@@ -178,9 +188,18 @@
         "noSources_other": "「{{file}}」の上書きを中止しました：このプロジェクトにはドキュメントがありませんが、ファイルには {{count}} 件のドキュメントがあります。通常は、ファイルを開いた後に不具合でドキュメントが消えたことを意味します。本当に空のプロジェクトを保存したい場合は、「プロジェクトを別名で保存」で新しいファイルに保存してください。",
         "emptyProject": "「{{file}}」（{{size}} バイト）を空のプロジェクトで上書きするのを中止しました。本当に空のプロジェクトを保存したい場合は、「プロジェクトを別名で保存」を使ってください。",
         "noText_other": "「{{file}}」の上書きを中止しました：プロジェクトには {{count}} 件のドキュメントがありますが、そのテキストが読み込まれていません。通常は、プロジェクトが完全に開かなかったことを意味し、今保存するとドキュメントのテキストが消えてしまいます。プロジェクトを開き直し、問題が続く場合はバックアップから復元してください。",
-        "missingFiles_other": "「{{file}}」の保存を中止しました：読み込んだ {{count}} 件のドキュメントの内容が見つかりません（{{names}}）。メモリにも一時キャッシュにも既存のプロジェクトファイルにもなかったため、今保存すると空のまま保存されます。ドキュメントを読み込み直してから、もう一度試してください。"
+        "missingFiles_other": "「{{file}}」の保存を中止しました：読み込んだ {{count}} 件のドキュメントの内容が見つかりません（{{names}}）。メモリにも一時キャッシュにも既存のプロジェクトファイルにもなかったため、今保存すると空のまま保存されます。ドキュメントを読み込み直してから、もう一度試してください。",
+        "newerFormat": "「{{file}}」は新しいバージョンの Magnolia（{{savedBy}}）で保存されています。新しいバージョンが追加した内容が失われないよう、このバージョンでは表示はできますが保存はできません。このプロジェクトで作業するには Magnolia をアップデートしてください。"
       },
-      "typesetFailed": "Magnolia はこのドキュメントをページに組版できませんでした。元のアプリケーションで保存し直すか、PDF として保存してそれを読み込んでみてください。"
+      "typesetFailed": "Magnolia はこのドキュメントをページに組版できませんでした。元のアプリケーションで保存し直すか、PDF として保存してそれを読み込んでみてください。",
+      "save": {
+        "noPermission": "Magnolia にはプロジェクトファイルまたはそのフォルダを変更する権限がありません。フォルダがロックされていたり読み出し専用になっていたりしないか確認するか、別の場所にコピーを保存してください。",
+        "diskFull": "ディスクの空き領域が足りません。空き領域を増やしてからもう一度お試しください。",
+        "notFound": "プロジェクトのフォルダが見つかりません。移動または名前の変更が行われたか、接続されていないディスク上にある可能性があります。"
+      },
+      "caseCategory": "ケース",
+      "documentDescription": "{{name}} の説明",
+      "layoutChanged": "PDF として書き出す途中で文書のレイアウトが変わりました。もう一度読み込んでみてください。"
     }
   },
   "tools": {
@@ -296,7 +315,9 @@
     "maximise": "最大化",
     "restore": "元に戻す",
     "close": "閉じる",
-    "groupTeam": "チーム"
+    "groupTeam": "チーム",
+    "groupAi": "AI",
+    "aiReviewTitle": "AI アプリが提案した変更（承認または却下）"
   },
   "project": {
     "lockedTitle": "{{name}} さんがこのファイルで作業中です — 引き継ぐか、コピーを作成して編集してください",
@@ -668,7 +689,16 @@
     "exportCodedPdfTitle": "このドキュメントを、コード化したセグメントを強調・ラベル付けして PDF として書き出します",
     "exportingPdf": "書き出しています…",
     "exportPdfWithCodes": "コード付きで PDF として書き出す",
-    "exportPdfPlain": "PDF として書き出す"
+    "exportPdfPlain": "PDF として書き出す",
+    "keyboardHint": "矢印キーでテキスト内を移動し、Shift と一緒に押すと選択します。そのあと、コードのショートカット、またはメニューを開く Shift+F10 で選択範囲をコーディングします。",
+    "selectedText": "選択: {{text}}",
+    "videoKeysHint": "スペースで再生・一時停止します。I でコーディングする区間の始まりを、O で終わりをマークし、コードのショートカット、新しいコード、またはコードの貼り付けでコーディングします。Escape でマークを消します。",
+    "markedStart": "{{time}} に開始をマークしました。",
+    "markedStretch": "{{start}} から {{end}} までをマークしました。",
+    "markEndBeforeStart": "終わりは始まりより後にしてください。",
+    "marksCleared": "マークを消しました。",
+    "areaKeysHint": "Enter でページ中央に領域を描きます。矢印キーで移動し、Shift と一緒に押すと大きさを変え、Alt と一緒に押すと細かく動かします。その後、コードのショートカット、Shift+F10、新しいコード、またはコードの貼り付けでコーディングします。Escape で消します。",
+    "areaAt": "{{page}} ページの領域：左から {{left}}%、上から {{top}}%、幅 {{width}}%、高さ {{height}}%。"
   },
   "tabs": {
     "untitledMap": "名称未設定のマップ",
@@ -678,7 +708,8 @@
     "mergeProjects": "プロジェクトを結合",
     "unsavedChanges": "未保存の変更",
     "closeTab": "タブを閉じる",
-    "unsavedQuestion": "「{{name}}」には未保存の変更があります。どうしますか？"
+    "unsavedQuestion": "「{{name}}」には未保存の変更があります。どうしますか？",
+    "openDocuments": "開いているドキュメント"
   },
   "notes": {
     "untitled": "名称未設定のノート",
@@ -827,6 +858,16 @@
     "text_other": "その内容は .qdpx に保存されておらず、ファイルから復元できません。元のファイルを読み込み直してプロジェクトを修復してください — コードは保たれ、次に保存したときにファイルが恒久的に埋め込まれます。",
     "reimport": "再読み込み…",
     "reimporting": "再読み込みしています…"
+  },
+  "saveFailed": {
+    "title": "変更が保存されていません",
+    "retrying": "Magnolia は保存を試み続けます。プロジェクトを別の場所に保存することもできます。",
+    "tryAgain": "再試行",
+    "saveAs": "別名で保存…",
+    "saving": "保存中…",
+    "lockedBy": "{{name}} さんが現在このプロジェクトを操作しています。",
+    "pill": "未保存",
+    "pillTitle": "プロジェクトを保存できなかったため、最近の変更は保存されていません。クリックすると詳細を表示します。"
   },
   "memoEdit": {
     "deleteConfirm": "メモ「{{title}}」を削除しますか？ この操作は取り消せません。",
@@ -1054,7 +1095,17 @@
     "save": "クエリを保存",
     "fromDocuments": "対象のドキュメント",
     "findContent": "探す内容",
-    "namePlaceholder": "クエリ名…"
+    "namePlaceholder": "クエリ名…",
+    "canvas": "クエリ",
+    "connectTo": "接続先",
+    "replaces": "{{name}} を置き換えます",
+    "disconnectFrom": "{{name}} から切断",
+    "takes": "{{names}} を受け取ります。",
+    "goesTo": "{{names}} へ渡します。",
+    "boxKeysHint": "矢印キーで移動します。Shift+F10 で別のボックスに接続、切断、または削除します。",
+    "operatorLabel": "演算子",
+    "removeInputN": "入力 {{n}} を外す",
+    "searchTextLabel": "検索するテキスト"
   },
   "queryDesc": {
     "docs_other": "{{count}} 件",
@@ -1212,7 +1263,15 @@
     "selectedDocuments": "選択したドキュメント",
     "noneSelected": "ドキュメントが選択されていません。ノードを「結果」につないでください。",
     "survey": "アンケート",
-    "statusHint": "ドキュメントとタグをキャンバスへドラッグ · ノードを「結果」につなぐ · アンケートの質問や回答者をここへドラッグして選ぶ"
+    "statusHint": "ドキュメントとタグをキャンバスへドラッグ · ノードを「結果」につなぐ · アンケートの質問や回答者をここへドラッグして選ぶ",
+    "canvas": "文書の選択",
+    "categoryLabel": "カテゴリ",
+    "valueLabel": "値",
+    "value2Label": "2 つ目の値",
+    "typeLabel": "文書の種類",
+    "folderLabel": "フォルダ",
+    "removeDoc": "{{name}} を外す",
+    "documentsInBox": "このボックスの文書"
   },
   "prefs": {
     "cat": {
@@ -1221,7 +1280,8 @@
       "mediaPlayback": "メディア再生",
       "paperSize": "用紙サイズ",
       "updates": "アップデート",
-      "support": "Magnolia を支援"
+      "support": "Magnolia を支援",
+      "aiAssistance": "AI 支援"
     },
     "toolbarStyle": {
       "ribbon": "リボン",
@@ -1300,7 +1360,8 @@
       "logbook": "ログブック",
       "memos": "メモ",
       "quotes": "引用",
-      "tabs": "タブ"
+      "tabs": "タブ",
+      "ai": "AI 支援"
     },
     "mergeBlocks": "ほかのパネルを使うには、結合を完了するかキャンセルしてください",
     "noCodesInReport": "コードはレポートに追加できません",
@@ -1607,7 +1668,12 @@
     "networkNote": "{{shown}}。線はその中で続けて現れる単語をつなぎます。除外した単語は描かれません。",
     "comingSoon": "{{name}} — {{tool}} の表は近日対応予定です。",
     "couldNotRegenerate": "この分析を再生成できませんでした。",
-    "respondentN": "回答者 {{n}}"
+    "respondentN": "回答者 {{n}}",
+    "codeOrder": "コードの順序",
+    "preview": "プレビュー",
+    "previewUpdating": "更新中…",
+    "showPreview": "プレビューを表示",
+    "hidePreview": "プレビューを隠す"
   },
   "map": {
     "doubleClickToEdit": "ダブルクリックして編集",
@@ -1658,7 +1724,12 @@
       "survey-respondent": "回答者",
       "survey-question": "質問",
       "survey-cell": "回答"
-    }
+    },
+    "text": "テキスト",
+    "connectTo": "接続先",
+    "disconnectFrom": "{{name}} から切断",
+    "linkedTo": "{{names}} とつながっています。",
+    "boxKeysHint": "矢印キーで移動し、Enter で開き、Delete で削除します。Shift+F10 で別のボックスに接続または切断します。"
   },
   "memoPlace": {
     "deletedDocuments": "削除されたドキュメント",
@@ -1903,5 +1974,135 @@
     "singleProject": "1 つのプロジェクトにのみ",
     "computed": "計算日時",
     "reportEmpty": "ここに表示するには、結果つきで分析を保存してください。"
+  },
+  "newerFormat": {
+    "title": "読み取り専用で開きました",
+    "text": "このプロジェクトは新しいバージョンの Magnolia（{{savedBy}}）で保存されています。ここで閲覧はできますが、新しいバージョンが追加した内容が失われないよう、変更は保存されません。作業するには Magnolia をアップデートしてください。",
+    "cantSave": "このプロジェクトは新しいバージョンの Magnolia（{{savedBy}}）で保存されているため、このバージョンではプロジェクトもそのコピーも保存できません。作業するには Magnolia をアップデートしてください。",
+    "pill": "読み取り専用",
+    "pillTitle": "このプロジェクトは新しい Magnolia で保存されたため、変更を保存できません。クリックすると詳細を表示します。"
+  },
+  "notKept": {
+    "title": "このプロジェクトの一部は Magnolia に保持できません",
+    "intro": "別のプログラムで作成されており、Magnolia に置き場所のないものが含まれています：",
+    "documentCodings_other": "トランスクリプトのない録音全体へのコーディング：{{count}}",
+    "memoCodings_other": "メモ内のコーディング：{{count}}",
+    "memoAttachments_other": "コード、コーディング、リンク、録音の区間に付けられたメモ（メモは残りますが、付け先は外れます）：{{count}}",
+    "descriptions_other": "トランスクリプト、メモ、変数の説明：{{count}}",
+    "attachedTexts_other": "画像や PDF の領域に付けられたテキスト：{{count}}",
+    "links_other": "項目間のリンク：{{count}}",
+    "caseLinks_other": "ケースからコードや箇所へのリンク：{{count}}",
+    "setMemos_other": "セット内のメモ：{{count}}",
+    "extraTranscripts_other": "録音の追加トランスクリプト（最初のものだけが残ります）：{{count}}",
+    "advice": "ファイルはまだ何も変わっていませんが、Magnolia がこのファイルに上書き保存すると、これらは失われます。元のファイルをそのまま残すには、いまプロジェクトを新しいファイルとして保存してください。",
+    "pill": "一部保持されません",
+    "pillTitle": "このファイルには Magnolia が保持できない項目があります。上書き保存するとそれらは失われます。クリックすると詳細を表示します。"
+  },
+  "keys": {
+    "pickedUp": "{{name}} を持ち上げました。置きたい場所に移動して {{paste}} を押すとそこに置けます。Escape でキャンセルします。",
+    "put": "{{name}} をそこに置きました。",
+    "cantPut": "{{name}} はそこに置けません。",
+    "cancelled": "置きました。"
+  },
+  "diagnostics": {
+    "title": "診断情報",
+    "short": "診断",
+    "description": "問題を報告するときに添えるバージョン、設定、最近のエラー",
+    "explain": "問題を報告するときにこれを添えてください。Magnolia とお使いのシステムのバージョン、いくつかの設定、プロジェクトの規模、Magnolia で起きた最近のエラーが含まれますが、プロジェクトの内容そのものは含まれません（エラーメッセージに文書名が出ることがあります）。",
+    "gathering": "収集しています…",
+    "copy": "コピー",
+    "copied": "コピーしました。報告に貼り付けてください。",
+    "copyFailed": "コピーできませんでした。テキストを選択してコピーしてください。"
+  },
+  "ai": {
+    "log": {
+      "title_other": "AI 支援：{{count}} 件の変更を承認",
+      "newCode": "新しいコード **{{name}}**",
+      "editCode": "コード **{{name}}** を変更",
+      "addCoding": "{{document}} の「{{quote}}」を **{{code}}** でコーディング",
+      "removeCoding": "{{document}} の「{{quote}}」から **{{code}}** を削除",
+      "proposedBy": "{{model}} による提案。"
+    },
+    "fail": {
+      "noParent": "配置先の親コードがプロジェクトにもうありません。",
+      "noCode": "そのコードはプロジェクトにもうありません。",
+      "noDocument": "そのドキュメントはプロジェクトにもうありません。",
+      "textChanged": "提案された後に、その箇所のドキュメントのテキストが変わっています。",
+      "codingGone": "そのコーディングはプロジェクトにもうありません。"
+    },
+    "pane": {
+      "openSettings": "環境設定を開く",
+      "appAsks": "{{name}} がこのプロジェクトの使用を求めています。",
+      "appsTitle": "このコンピュータ上の AI アプリにこのプロジェクトの使用を許可しますか？",
+      "allowApps": "許可",
+      "notNow": "今はしない",
+      "stopApps": "AI のアクセスを取り消す",
+      "responsibility": "人工知能の利用が、関係者に対して負うすべての法的および倫理的義務を満たしていることを確認するのは、ご自身の責任です。"
+    },
+    "review": {
+      "title": "AI 支援",
+      "show": "表示",
+      "filter": {
+        "pending": "確認待ち（{{count}}）",
+        "approved": "承認済み（{{count}}）",
+        "denied": "却下（{{count}}）"
+      },
+      "empty": {
+        "pending": "確認するものはありません。デスクトップの AI アプリに、コードやコーディングの提案を依頼してください。",
+        "approved": "まだ承認した変更はありません。",
+        "denied": "却下した変更はありません。"
+      },
+      "approve": "承認",
+      "deny": "却下",
+      "approveAll": "すべて承認",
+      "denyAll": "すべて却下",
+      "applied_other": "{{count}} 件の変更を行いました。取り消すと元に戻せます。",
+      "appliedSome": "{{count}} 件を変更しました。{{failed}} 件は変更できませんでした（「却下」を参照）。",
+      "denied_other": "{{count}} 件の変更を却下しました。",
+      "kind": {
+        "newCode": "新しいコード",
+        "removal": "コーディングの解除",
+        "editCode": "コードの変更",
+        "coding": "新しいコーディング"
+      },
+      "rename": "名前を「{{name}}」に変更",
+      "describe": "新しい説明",
+      "noDescription": "なし",
+      "moveUnder": "{{name}} の下へ移動",
+      "moveTop": "最上位へ移動",
+      "missingCode": "（プロジェクトにもうないコード）",
+      "missingDocument": "（プロジェクトにもうないドキュメント）",
+      "reason": "AI の理由：{{reason}}",
+      "alsoApproves_other": "これを承認すると、必要な新しいコード {{count}} 個も承認されます。",
+      "failed": "変更できませんでした：{{why}}",
+      "showInDocument": "ドキュメントで表示",
+      "status": {
+        "approved": "承認済み",
+        "denied": "却下",
+        "failed": "未変更",
+        "pending": "確認待ち"
+      },
+      "appsOff": "このコンピュータの AI アプリはまだ Magnolia を使用できません。環境設定で許可してください。許可すると、Claude Desktop（またはほかの AI アプリ）が提案するコードとコーディングがここに表示され、承認または却下できます。",
+      "position": "{{n}} / {{count}}",
+      "listLabel": "提案された変更",
+      "viewFocused": "集中",
+      "viewList": "リスト",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ で移動",
+      "keysList": "↑ ↓ で移動 · Space で開閉 · {{approve}} または Enter で承認 · {{reject}} または Delete で却下"
+    },
+    "apps": {
+      "intro": "Claude のサブスクリプションがあれば、API キーなしで Claude Desktop を Magnolia と一緒に使えます。Claude Desktop が開いているプロジェクトを読んで変更を提案し、その変更を Magnolia で承認または却下します。Model Context Protocol（MCP）に対応したほかのアプリも使えます。",
+      "allow": "このコンピュータ上の AI アプリに Magnolia の使用を許可",
+      "howProjects": "それでも、プロジェクトごとに、まずその「AI 支援」パネルで確認を求めます。アプリが読んだものはそこに一覧表示され、提案された変更は「AI 支援」ビューアで確認を待ちます。アプリは読んだ内容を、そのアプリ自身の AI サービスに送信します。",
+      "addToClaude": "Magnolia を Claude Desktop に追加",
+      "added": "追加しました。Claude Desktop を終了してから開き直すと、Magnolia がコネクタの一覧に表示されます。",
+      "noClaude": "このコンピュータには Claude Desktop がインストールされていません。",
+      "badSettings": "Claude Desktop の設定ファイルを読み込めなかったため、Magnolia はファイルを変更していません。Magnolia を手動で追加してください（「ほかのアプリ」を参照）。",
+      "addFailed": "Magnolia は Claude Desktop の設定を変更できませんでした（{{detail}}）。",
+      "otherApps": "ほかのアプリ",
+      "otherAppsText": "ほかのアプリの MCP サーバ設定に、次の内容を追加してください："
+    }
   }
 }

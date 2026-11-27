@@ -66,8 +66,9 @@ export function CloudConnectDialog({ onClose }: Props): JSX.Element {
     openProject(projectId)
   }
 
+  const accountUserId = account?.userId
   useEffect(() => {
-    if (!account || !pendingInvite) return
+    if (!accountUserId || !pendingInvite) return
     const code = pendingInvite
     setPendingInvite('')
     void (async () => {
@@ -78,7 +79,7 @@ export function CloudConnectDialog({ onClose }: Props): JSX.Element {
         openProject(projectId)
       } catch (e) { setMessage(e instanceof Error ? e.message : String(e)) }
     })()
-  }, [account?.userId, pendingInvite])
+  }, [accountUserId, pendingInvite])
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="cloud-connect-title" style={{

@@ -1,7 +1,6 @@
 # Builds and tests Magnolia on Windows and Linux for every push and pull
-# request (macOS builds aren't supported in this fork). Each platform compiles
-# its own native code (WebView2 / WebKitGTK printing), so this is the check
-# that both still build.
+# request. Each platform compiles its own native code (WebView2 / WebKitGTK
+# printing), so this is the check that both still build.
 # It doesn't produce installers — releases are cut as in RELEASING.md.
 
 name: Build
@@ -33,7 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libxml2-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libxml2-utils xvfb
 
       - uses: actions/setup-node@v7
         with:
@@ -46,13 +45,35 @@ jobs:
 
       - run: npm ci
 
-      - name: Renderer typecheck and tests
+      - name: Renderer typecheck, lint and tests
         run: |
           npm run typecheck
+          npm run lint
           npx vitest run
 
-      - name: Core tests (QDPX, converters)
-        run: cargo test -p magnolia-core
+      - name: Rust lint and tests (core and app)
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
 
       - name: Build the app
         run: npx tauri build --no-bundle
+
+      # The app itself, driven as a user drives it (e2e/README.md), in a
+      # development build (automation is compiled out of release builds).
+      # Linux has no screen here, so it gets a virtual one.
+      - name: End-to-end tests
+        shell: bash
+        run: |
+          cargo build -p magnolia
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node e2e/run.mjs
+
+      # PDF export again with the system in Spanish: GTK's print-to-file
+      # printer has a translated name, and Magnolia once asked for it by its
+      # English one, so no PDF was made (GitHub #38).
+      - name: PDF export in another language (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y language-pack-es-base language-pack-gnome-es-base
+          LANGUAGE=es LANG=es_ES.UTF-8 LC_ALL=es_ES.UTF-8 xvfb-run -a node e2e/run.mjs pdf-export

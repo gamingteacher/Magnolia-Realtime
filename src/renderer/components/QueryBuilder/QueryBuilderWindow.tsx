@@ -1,18 +1,12 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { QueryNodeEditor } from './QueryNodeEditor'
 import { Icon, faChevronDown, faChevronRight, faMagnifyingGlass } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
 import {
   DocumentSelector,
   emptyDocumentFilter,
   type DocumentFilterState
 } from '../DocumentSelector/DocumentSelector'
-import type {
-  CodeCondition,
-  Query,
-  QueryBuilderInitData,
-  SurveyEntityRef
-} from '../../models/types'
+import type { CodeCondition, Query, QueryBuilderInitData, SurveyEntityRef, QueryGraphLayout } from '../../models/types'
 import { EditableTitleSuffix } from '../EditableTitleSuffix'
 import { chosenEntries } from '../DocumentSelector/SurveyScope'
 import { documentsSummary } from '../Analysis/documents-filter'
@@ -22,6 +16,7 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { generateGuid } from '../../utils/guid'
 import { useTranslation } from 'react-i18next'
 import { t } from '../../i18n'
+import { keyActivate } from '../../utils/key-activate'
 
 function describeDocFilter(
   df: Query['documentFilter'],
@@ -164,7 +159,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
     return Boolean(df.sourceGuids?.length || df.tagGuids?.length || df.tagExcludeGuids?.length || df.folderGuids?.length || df.questionScope?.length || df.respondentScope?.length)
   })
   const [codeCondition, setCodeCondition] = useState<CodeCondition | null>(null)
-  const [currentGraph, setCurrentGraph] = useState<{ nodes: any[]; conns: any[] } | null>(null)
+  const [currentGraph, setCurrentGraph] = useState<QueryGraphLayout | null>(null)
   const [showSaveDialog, setShowSaveDialog] = useState(false)
   const [saveQueryName, setSaveQueryName] = useState('')
   // Survey questions and respondents, chosen on each survey in the
@@ -190,7 +185,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
     useQueryStore.getState().renameSavedQuery(editGuid, newName)
     if (inTab) inTab.onSaved(newName)
   }, [editGuid, inTab])
-  const [initialGraphLayout, setInitialGraphLayout] = useState<{ nodes: any[]; conns: any[] } | undefined>(
+  const [initialGraphLayout, setInitialGraphLayout] = useState<QueryGraphLayout | undefined>(
     initData?.editGraphLayout
   )
   // Document-selector graph to restore on Discard. Kept in a ref rather
@@ -225,7 +220,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
     () => ({ docFilter: docFilterForCompare, codeCondition }),
     [docFilterForCompare, codeCondition]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     docFilter: initData?.editQuery
       ? {
           sourceGuids: initData.editQuery.documentFilter.sourceGuids ?? [],
@@ -237,7 +232,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
         }
       : { sourceGuids: [], tagGuids: [], tagExcludeGuids: [], folderGuids: [], questionScope: [], respondentScope: [] },
     codeCondition: (initData?.editQuery?.codeCondition ?? null) as CodeCondition | null
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -565,7 +560,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
       <div style={{ flex: 1, overflow: 'auto', padding: '14px 20px' }}>
             {/* ── Part 1: From these documents (collapsible) ── */}
             <div className="analysis-section" style={{ marginBottom: 14 }}>
-              <div
+              <div {...keyActivate({ expanded: docSectionOpen })}
                 onClick={() => setDocSectionOpen(!docSectionOpen)}
                 style={{
                   display: 'flex',
@@ -594,6 +589,7 @@ export function QueryBuilderWindow({ initData, inTab }: Props = {}) {
                 <div style={{ marginTop: 10, minHeight: 200 }}>
                   <DocumentSelector
                     key={docFilterKey}
+                    flatFilter="intersect"
                     sources={data.sources}
                     tags={data.tags}
                     categories={data.categories}

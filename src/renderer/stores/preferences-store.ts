@@ -43,6 +43,8 @@ export interface Preferences {
   /** The interface language, or "system" to follow the computer's (see
    *  i18n/index.ts). */
   language: LanguagePreference
+  /** Whether AI apps on this computer (Claude Desktop…) may use Magnolia. */
+  aiAppsEnabled: boolean
 }
 
 const DEFAULT_PREFERENCES: Preferences = {
@@ -60,7 +62,8 @@ const DEFAULT_PREFERENCES: Preferences = {
   userName: '',
   toolbarStyle: 'ribbon',
   colourfulInterface: COLOURFUL_INTERFACE_ENABLED,
-  language: 'system'
+  language: 'system',
+  aiAppsEnabled: false
 }
 
 interface PreferencesState extends Preferences {
@@ -94,6 +97,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
           toolbarStyle: (prefs.toolbarStyle === 'icons' || prefs.toolbarStyle === 'ribbon') ? prefs.toolbarStyle : DEFAULT_PREFERENCES.toolbarStyle,
           colourfulInterface: colourfulInterfaceFromSaved(prefs.colourfulInterface),
           language: normaliseLanguagePreference(prefs.language),
+          aiAppsEnabled: prefs.aiAppsEnabled === true,
           loaded: true
         })
       } else {
@@ -105,9 +109,9 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
 
   save: async () => {
-    const { footPedalMappings, defaultPlaybackSpeed, theme, paperSize, interfaceScale, userName, toolbarStyle, colourfulInterface, language } = get()
+    const { footPedalMappings, defaultPlaybackSpeed, theme, paperSize, interfaceScale, userName, toolbarStyle, colourfulInterface, language, aiAppsEnabled } = get()
     try {
-      await window.api.savePreferences({ footPedalMappings, defaultPlaybackSpeed, theme, paperSize, interfaceScale, userName, toolbarStyle, colourfulInterface, language })
+      await window.api.savePreferences({ footPedalMappings, defaultPlaybackSpeed, theme, paperSize, interfaceScale, userName, toolbarStyle, colourfulInterface, language, aiAppsEnabled })
     } catch { /* ignore */ }
   },
 
@@ -176,6 +180,7 @@ if (typeof window !== 'undefined' && window.api?.onPreferencesUpdate) {
       toolbarStyle: (prefs.toolbarStyle === 'icons' || prefs.toolbarStyle === 'ribbon') ? prefs.toolbarStyle : DEFAULT_PREFERENCES.toolbarStyle,
       colourfulInterface: colourfulInterfaceFromSaved(prefs.colourfulInterface),
       language: normaliseLanguagePreference(prefs.language),
+      aiAppsEnabled: prefs.aiAppsEnabled === true,
       loaded: true
     })
   })

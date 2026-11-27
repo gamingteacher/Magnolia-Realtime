@@ -88,7 +88,9 @@
       "github": "GitHub 上的 Magnolia",
       "sponsor": "赞助 Magnolia…",
       "aboutCredits": "免费开源的质性数据分析软件。",
-      "aboutBuiltWith": "使用 Tauri、Rust、React、TipTap 和 PDF.js 构建。图标来自 Lucide。"
+      "aboutBuiltWith": "使用 Tauri、Rust、React、TipTap 和 PDF.js 构建。图标来自 Lucide。",
+      "diagnostics": "诊断信息…",
+      "aiAssistance": "AI 辅助"
     },
     "dialog": {
       "openProject": "打开 QDPX 项目",
@@ -111,7 +113,14 @@
       "codebookFileName": "代码本",
       "importCodebook": "导入代码本",
       "qdcCodebook": "REFI-QDA 代码本",
-      "exportPdf": "导出为 PDF"
+      "exportPdf": "导出为 PDF",
+      "unsavedTitle": "无法保存您最近的更改",
+      "unsavedMessage": "无法保存对“{{name}}”的最近更改：{{error}}\n\n如果现在打开另一个项目，这些更改将会丢失。",
+      "unsavedMessageClose": "无法保存对“{{name}}”的最近更改：{{error}}\n\n如果现在关闭，这些更改将会丢失。",
+      "unsavedLockedBy": "{{name}} 现在控制此项目",
+      "openAnyway": "仍然打开",
+      "closeAnyway": "仍然关闭",
+      "cancel": "取消"
     },
     "import": {
       "legacyDoc": "不支持旧版 Microsoft Word .doc 文件。请在 Word 中打开该文件并另存为 .docx。",
@@ -144,7 +153,8 @@
       "webview2Failed": "WebView2 无法打印该文档",
       "pdfTimedOut": "打印为 PDF 时超时",
       "noWindow": "无法创建打印窗口：{{detail}}",
-      "noPdf": "打印未生成 PDF：{{detail}}"
+      "noPdf": "打印未生成 PDF：{{detail}}",
+      "noFilePrinter": "Magnolia 使用系统的“打印到文件”打印机生成 PDF，但未找到该打印机。请安装系统的 GTK 打印支持后重试。"
     },
     "core": {
       "stage": {
@@ -178,9 +188,18 @@
         "noSources_other": "拒绝覆盖“{{file}}”：此项目没有文档，但该文件包含 {{count}} 个文档。这通常意味着文件打开后某个故障清除了文档。如果您确实要保存空项目，请使用“项目另存为”将其保存到新文件。",
         "emptyProject": "拒绝用空项目覆盖“{{file}}”（{{size}} 字节）。如果您确实要保存空项目，请使用“项目另存为”。",
         "noText_other": "拒绝覆盖“{{file}}”：项目有 {{count}} 个文档，但其文本均未载入。这通常意味着项目没有完全打开，现在保存会抹去文档的文本。请重新打开项目；如果问题仍然存在，请从备份恢复。",
-        "missingFiles_other": "拒绝保存“{{file}}”：找不到 {{count}} 个已导入文档的内容（{{names}}）。它们既不在内存中，也不在临时缓存或现有项目文件中，现在保存会将其保存为空。请重新导入文档后再试。"
+        "missingFiles_other": "拒绝保存“{{file}}”：找不到 {{count}} 个已导入文档的内容（{{names}}）。它们既不在内存中，也不在临时缓存或现有项目文件中，现在保存会将其保存为空。请重新导入文档后再试。",
+        "newerFormat": "“{{file}}”由较新版本的 Magnolia（{{savedBy}}）保存。此版本可以显示它但不能保存，以免丢失新版本添加的任何内容。请更新 Magnolia 后再处理此项目。"
       },
-      "typesetFailed": "Magnolia 无法将此文档排版成页面。请尝试在原来的程序中重新存储它，或将其存储为 PDF 后导入该文件。"
+      "typesetFailed": "Magnolia 无法将此文档排版成页面。请尝试在原来的程序中重新存储它，或将其存储为 PDF 后导入该文件。",
+      "save": {
+        "noPermission": "Magnolia 无权更改项目文件或其所在的文件夹。请检查该文件夹是否已锁定或为只读，或将副本保存到其他位置。",
+        "diskFull": "磁盘上没有足够的可用空间。请释放一些空间后重试。",
+        "notFound": "找不到项目所在的文件夹。它可能已被移动或重命名，或位于未连接的磁盘上。"
+      },
+      "caseCategory": "个案",
+      "documentDescription": "{{name}} 的描述",
+      "layoutChanged": "文档在写成 PDF 时版式发生了变化。请尝试重新导入。"
     }
   },
   "tools": {
@@ -296,7 +315,9 @@
     "maximise": "最大化",
     "restore": "还原",
     "close": "关闭",
-    "groupTeam": "团队"
+    "groupTeam": "团队",
+    "groupAi": "AI",
+    "aiReviewTitle": "AI 应用提议的更改，供您批准或拒绝"
   },
   "project": {
     "lockedTitle": "{{name}} 正在处理此文件——请接管或创建副本进行编辑",
@@ -668,7 +689,16 @@
     "exportCodedPdfTitle": "将此文档导出为 PDF，并突出显示和标注已编码片段",
     "exportingPdf": "正在导出…",
     "exportPdfWithCodes": "导出为带代码的 PDF",
-    "exportPdfPlain": "导出为 PDF"
+    "exportPdfPlain": "导出为 PDF",
+    "keyboardHint": "用方向键在文本中移动，配合 Shift 键选择文本。然后用代码的快捷键，或按 Shift+F10 打开菜单，为所选内容编码。",
+    "selectedText": "已选择：{{text}}",
+    "videoKeysHint": "空格键播放和暂停。I 标记要编码片段的开始，O 标记结束；然后用代码的快捷键、新代码或粘贴代码为其编码。Escape 清除标记。",
+    "markedStart": "已在 {{time}} 标记开始。",
+    "markedStretch": "已标记 {{start}} 至 {{end}}。",
+    "markEndBeforeStart": "结束必须在开始之后。",
+    "marksCleared": "已清除标记。",
+    "areaKeysHint": "Enter 在页面中央绘制一个区域。方向键移动它；配合 Shift 改变大小，配合 Alt 以更小的步幅调整。然后用代码的快捷键、Shift+F10、新代码或粘贴代码为其编码。Escape 清除它。",
+    "areaAt": "第 {{page}} 页上的区域：距左侧 {{left}}%，距顶部 {{top}}%，宽 {{width}}%，高 {{height}}%。"
   },
   "tabs": {
     "untitledMap": "未命名地图",
@@ -678,7 +708,8 @@
     "mergeProjects": "合并项目",
     "unsavedChanges": "未保存的更改",
     "closeTab": "关闭标签页",
-    "unsavedQuestion": "“{{name}}”有未保存的更改。您要怎么做？"
+    "unsavedQuestion": "“{{name}}”有未保存的更改。您要怎么做？",
+    "openDocuments": "已打开的文档"
   },
   "notes": {
     "untitled": "未命名笔记",
@@ -827,6 +858,16 @@
     "text_other": "它们的内容从未存储在 .qdpx 中，无法从文件恢复。请重新导入原始文件以修复项目——您的代码会保留，下次保存时文件将被永久嵌入。",
     "reimport": "重新导入…",
     "reimporting": "正在重新导入…"
+  },
+  "saveFailed": {
+    "title": "您的更改未能保存",
+    "retrying": "Magnolia 会继续尝试。您也可以将项目保存到其他位置。",
+    "tryAgain": "重试",
+    "saveAs": "另存为…",
+    "saving": "正在保存…",
+    "lockedBy": "{{name}} 现在控制此项目。",
+    "pill": "未保存",
+    "pillTitle": "项目保存失败，您最近的更改尚未保存。点击查看详情。"
   },
   "memoEdit": {
     "deleteConfirm": "删除备忘录“{{title}}”？此操作无法撤销。",
@@ -1054,7 +1095,17 @@
     "save": "保存查询",
     "fromDocuments": "来自这些文档",
     "findContent": "查找此内容",
-    "namePlaceholder": "查询名称…"
+    "namePlaceholder": "查询名称…",
+    "canvas": "查询",
+    "connectTo": "连接到",
+    "replaces": "将替换 {{name}}",
+    "disconnectFrom": "断开与 {{name}} 的连接",
+    "takes": "接收 {{names}}。",
+    "goesTo": "输出到 {{names}}。",
+    "boxKeysHint": "方向键移动它。Shift+F10 将它连接到另一个框、断开连接或删除它。",
+    "operatorLabel": "运算符",
+    "removeInputN": "移除输入 {{n}}",
+    "searchTextLabel": "要查找的文本"
   },
   "queryDesc": {
     "docs_other": "{{count}} 个文档",
@@ -1212,7 +1263,15 @@
     "selectedDocuments": "已选文档",
     "noneSelected": "未选择文档。请将节点连接到结果。",
     "survey": "调查",
-    "statusHint": "将文档和标签拖到画布上 · 将节点连接到结果 · 将调查问题和受访者拖到此处以选择它们"
+    "statusHint": "将文档和标签拖到画布上 · 将节点连接到结果 · 将调查问题和受访者拖到此处以选择它们",
+    "canvas": "文档选择",
+    "categoryLabel": "类别",
+    "valueLabel": "值",
+    "value2Label": "第二个值",
+    "typeLabel": "文档类型",
+    "folderLabel": "文件夹",
+    "removeDoc": "移除 {{name}}",
+    "documentsInBox": "此框中的文档"
   },
   "prefs": {
     "cat": {
@@ -1221,7 +1280,8 @@
       "mediaPlayback": "媒体播放",
       "paperSize": "纸张大小",
       "updates": "更新",
-      "support": "支持 Magnolia"
+      "support": "支持 Magnolia",
+      "aiAssistance": "AI 辅助"
     },
     "toolbarStyle": {
       "ribbon": "功能区",
@@ -1300,7 +1360,8 @@
       "logbook": "日志",
       "memos": "备忘录",
       "quotes": "引文",
-      "tabs": "标签页"
+      "tabs": "标签页",
+      "ai": "AI 辅助"
     },
     "mergeBlocks": "请先完成或取消合并，再使用其他窗格",
     "noCodesInReport": "代码无法添加到报告",
@@ -1607,7 +1668,12 @@
     "networkNote": "{{shown}}。线条连接其中前后相接的词语；已排除的词不绘制。",
     "comingSoon": "{{name}}——{{tool}} 的表格生成即将推出。",
     "couldNotRegenerate": "无法重新生成此分析。",
-    "respondentN": "受访者 {{n}}"
+    "respondentN": "受访者 {{n}}",
+    "codeOrder": "代码顺序",
+    "preview": "预览",
+    "previewUpdating": "正在更新…",
+    "showPreview": "显示预览",
+    "hidePreview": "隐藏预览"
   },
   "map": {
     "doubleClickToEdit": "连按两次以编辑",
@@ -1658,7 +1724,12 @@
       "survey-respondent": "受访者",
       "survey-question": "问题",
       "survey-cell": "回答"
-    }
+    },
+    "text": "文本",
+    "connectTo": "连接到",
+    "disconnectFrom": "断开与 {{name}} 的连接",
+    "linkedTo": "已连接到 {{names}}。",
+    "boxKeysHint": "方向键移动它，Enter 打开它，Delete 删除它。Shift+F10 将它连接到另一个框或断开连接。"
   },
   "memoPlace": {
     "deletedDocuments": "已删除的文档",
@@ -1903,5 +1974,135 @@
     "singleProject": "只在一个项目中",
     "computed": "计算于",
     "reportEmpty": "请连同结果一起保存分析，才能在这里显示。"
+  },
+  "newerFormat": {
+    "title": "已以只读方式打开",
+    "text": "此项目由较新版本的 Magnolia（{{savedBy}}）保存。您可以在这里浏览，但更改不会被保存，以免丢失新版本添加的任何内容。请更新 Magnolia 后再处理此项目。",
+    "cantSave": "此项目由较新版本的 Magnolia（{{savedBy}}）保存，因此此版本无法保存它，也无法保存它的副本。请更新 Magnolia 后再处理此项目。",
+    "pill": "只读",
+    "pillTitle": "此项目由更新版本的 Magnolia 保存，因此无法保存更改。点击查看详情。"
+  },
+  "notKept": {
+    "title": "此项目的部分内容无法保留在 Magnolia 中",
+    "intro": "它是在其他程序中创建的，包含 Magnolia 无法存放的内容：",
+    "documentCodings_other": "没有转录稿的整段录音的编码：{{count}}",
+    "memoCodings_other": "备忘录中的编码：{{count}}",
+    "memoAttachments_other": "附加在代码、编码、链接或录音片段上的备忘录（备忘录会保留，但不再附加）：{{count}}",
+    "descriptions_other": "转录稿、备忘录或变量的描述：{{count}}",
+    "attachedTexts_other": "附加在图片或 PDF 区域上的文本：{{count}}",
+    "links_other": "条目之间的链接：{{count}}",
+    "caseLinks_other": "从个案到代码或段落的链接：{{count}}",
+    "setMemos_other": "集合中的备忘录：{{count}}",
+    "extraTranscripts_other": "录音的额外转录稿（只保留第一个）：{{count}}",
+    "advice": "文件目前还没有任何改变，但一旦 Magnolia 将项目保存覆盖到该文件，这些内容就会从中消失。若要保持原文件不变，请现在将项目另存为新文件。",
+    "pill": "未全部保留",
+    "pillTitle": "此文件包含 Magnolia 无法保留的内容：覆盖保存会丢失这些内容。点击查看详情。"
+  },
+  "keys": {
+    "pickedUp": "已拿起 {{name}}。移到它应在的位置，按 {{paste}} 放在那里，或按 Escape 取消。",
+    "put": "已将 {{name}} 放在那里。",
+    "cantPut": "{{name}} 不能放在那里。",
+    "cancelled": "已放下。"
+  },
+  "diagnostics": {
+    "title": "诊断信息",
+    "short": "诊断",
+    "description": "报告问题时附上的版本、设置和最近的错误",
+    "explain": "报告问题时请附上这些信息。其中包括 Magnolia 和系统的版本、部分设置、项目规模以及 Magnolia 最近遇到的错误，但不包含项目本身的内容（错误消息中可能出现文档名称）。",
+    "gathering": "正在收集…",
+    "copy": "复制",
+    "copied": "已复制。请粘贴到您的报告中。",
+    "copyFailed": "无法复制：请选中文本后自行复制。"
+  },
+  "ai": {
+    "log": {
+      "title_other": "AI 辅助：已批准 {{count}} 项更改",
+      "newCode": "新代码 **{{name}}**",
+      "editCode": "更改了代码 **{{name}}**",
+      "addCoding": "用 **{{code}}** 编码了 {{document}} 中的“{{quote}}”",
+      "removeCoding": "从 {{document}} 中的“{{quote}}”移除了 **{{code}}**",
+      "proposedBy": "由 {{model}} 建议。"
+    },
+    "fail": {
+      "noParent": "它要放入的上级代码已不在项目中。",
+      "noCode": "该代码已不在项目中。",
+      "noDocument": "该文档已不在项目中。",
+      "textChanged": "自提出建议以来，文档该处的文本已更改。",
+      "codingGone": "该编码已不在项目中。"
+    },
+    "pane": {
+      "openSettings": "打开偏好设置",
+      "appAsks": "{{name}} 想要使用此项目。",
+      "appsTitle": "允许这台电脑上的 AI 应用使用此项目？",
+      "allowApps": "允许",
+      "notNow": "暂不",
+      "stopApps": "撤销 AI 访问权限",
+      "responsibility": "您有责任确保您对人工智能的使用符合您对相关利益方所负的一切法律和道德义务。"
+    },
+    "review": {
+      "title": "AI 辅助",
+      "show": "显示",
+      "filter": {
+        "pending": "待审核（{{count}}）",
+        "approved": "已批准（{{count}}）",
+        "denied": "已拒绝（{{count}}）"
+      },
+      "empty": {
+        "pending": "没有待审核的内容。请让您的桌面 AI 应用建议代码或编码。",
+        "approved": "尚未批准任何更改。",
+        "denied": "没有被拒绝的更改。"
+      },
+      "approve": "批准",
+      "deny": "拒绝",
+      "approveAll": "全部批准",
+      "denyAll": "全部拒绝",
+      "applied_other": "已完成 {{count}} 项更改。撤销即可恢复。",
+      "appliedSome": "已完成 {{count}} 项；{{failed}} 项未能完成（见“已拒绝”）。",
+      "denied_other": "已拒绝 {{count}} 项更改。",
+      "kind": {
+        "newCode": "新代码",
+        "removal": "移除编码",
+        "editCode": "更改代码",
+        "coding": "新编码"
+      },
+      "rename": "重命名为“{{name}}”",
+      "describe": "新描述",
+      "noDescription": "无",
+      "moveUnder": "移到 {{name}} 下",
+      "moveTop": "移到顶层",
+      "missingCode": "（已不在项目中的代码）",
+      "missingDocument": "（已不在项目中的文档）",
+      "reason": "AI 的理由：{{reason}}",
+      "alsoApproves_other": "批准此项也会批准它所需的 {{count}} 个新代码。",
+      "failed": "未能完成：{{why}}",
+      "showInDocument": "在文档中显示",
+      "status": {
+        "approved": "已批准",
+        "denied": "已拒绝",
+        "failed": "未执行",
+        "pending": "待审核"
+      },
+      "appsOff": "此电脑上的 AI 应用还不能使用 Magnolia：请在偏好设置中允许。之后，Claude Desktop（或其他 AI 应用）建议的代码和编码会显示在这里，供您批准或拒绝。",
+      "position": "第 {{n}} 项，共 {{count}} 项",
+      "listLabel": "提议的更改",
+      "viewFocused": "聚焦",
+      "viewList": "列表",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ 移动",
+      "keysList": "↑ ↓ 移动 · 空格键展开或收起 · {{approve}} 或 Enter 批准 · {{reject}} 或 Delete 拒绝"
+    },
+    "apps": {
+      "intro": "有了 Claude 订阅，您无需 API 密钥即可将 Claude Desktop 与 Magnolia 搭配使用：它会读取打开的项目并建议更改，由您在 Magnolia 中批准或拒绝。其他支持 Model Context Protocol（MCP）的应用也可以使用。",
+      "allow": "允许这台电脑上的 AI 应用使用 Magnolia",
+      "howProjects": "每个项目仍会先在其“AI 辅助”窗格中征求您的同意。应用读取的内容会列在那里，它建议的更改则在“AI 辅助”查看器中等待审核。应用会将读取的内容发送到它自己的 AI 服务。",
+      "addToClaude": "将 Magnolia 添加到 Claude Desktop",
+      "added": "已添加。退出并重新打开 Claude Desktop 后，Magnolia 会出现在其连接器中。",
+      "noClaude": "这台电脑上没有安装 Claude Desktop。",
+      "badSettings": "Magnolia 无法读取 Claude Desktop 的设置文件，因此未做任何更改。请手动添加 Magnolia（见“其他应用”）。",
+      "addFailed": "Magnolia 无法更改 Claude Desktop 的设置（{{detail}}）。",
+      "otherApps": "其他应用",
+      "otherAppsText": "在其他应用的 MCP 服务器设置中，添加以下内容："
+    }
   }
 }

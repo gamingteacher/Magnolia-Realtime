@@ -11,7 +11,7 @@
  *
  * Coordinates throughout are image pixels with a top-left origin.
  */
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useId } from 'react'
 import { useDocumentStore } from '../../stores/document-store'
 import { useCodeStore } from '../../stores/code-store'
 import { useMemoStore } from '../../stores/memo-store'
@@ -19,7 +19,6 @@ import { useQuoteStore } from '../../stores/quote-store'
 import { ImagePageRenderer } from './ImagePageRenderer'
 import { RichMarginColumn } from './RichMarginColumn'
 import { Icon, QUOTE_ICON, MEMO_POINT_ICON, MEMO_RANGED_ICON } from '../Icon'
-import { ViewerZoomToolbar } from './ViewerZoomToolbar'
 import { DocumentToolbarPortal } from './DocumentToolbar'
 import type { CodingRightClickContext } from './CodedTextView'
 import type { Code, Memo, MemoEditInitData, TextSource, PdfRegionSelection } from '../../models/types'
@@ -32,6 +31,9 @@ import { SelectionMenuButton, boxSelectionAnchor } from './SelectionMenuButton'
 import { ApplyCodeMenuList } from './ApplyCodeMenuList'
 import { useTranslation } from 'react-i18next'
 import { digitKey } from '../../utils/keys'
+import { areaKey, describeArea, revealArea } from '../../utils/area-keys'
+import { flattenCodesWithDepth } from '../../utils/code-tree'
+import { draggedCodeGuids } from '../../utils/code-drag'
 
 // Horizontal space the right-hand RichMarginColumn + its 8-px gap actually
 // occupy in the flex row. The margin column has flex-basis 260 plus an 8-px
@@ -44,15 +46,6 @@ const FIT_MAX_ZOOM = 1.0
 // Hard zoom range users can reach via wheel / repeated 100% taps.
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 6
-
-function flattenCodes(codes: Code[], depth = 0): { code: Code; depth: number }[] {
-  const result: { code: Code; depth: number }[] = []
-  for (const code of codes) {
-    result.push({ code, depth })
-    result.push(...flattenCodes(code.children, depth + 1))
-  }
-  return result
-}
 
 function buildCodeMap(codes: Code[]): Map<string, Code> {
   const m = new Map<string, Code>()
@@ -105,6 +98,9 @@ export function ImageDocumentViewer({ source }: Props) {
   // Box-mode state — same shape as PdfDocumentViewer but without per-page tracking.
   const [boxDrag, setBoxDrag] = useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null)
   const [pendingBoxSelection, setPendingBoxSelection] = useState<{ pdfRegion: PdfRegionSelection } | null>(null)
+  // Drawing an area from the keyboard (utils/area-keys.ts).
+  const [announcement, setAnnouncement] = useState('')
+  const hintId = useId()
 
   // Mirror the box-region selection into the global pending-selection-
   // store so the New Code dialog can apply a freshly-created code to
@@ -123,8 +119,6 @@ export function ImageDocumentViewer({ source }: Props) {
     }
   }, [pendingBoxSelection, source.guid, setGlobalPendingSelection])
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; context: CodingRightClickContext } | null>(null)
-  const [menuHighlight, setMenuHighlight] = useState<{ startCp: number; endCp: number } | null>(null)
-  const [hoveredRange, setHoveredRange] = useState<{ startCp: number; endCp: number } | null>(null)
   const [lockedRange, setLockedRange] = useState<{ startCp: number; endCp: number } | null>(null)
   const [hoveredSelGuid, setHoveredSelGuid] = useState<string | null>(null)
   const [hoveredRegion, setHoveredRegion] = useState<PdfRegionSelection | null>(null)
@@ -262,7 +256,7 @@ export function ImageDocumentViewer({ source }: Props) {
   }, [])
 
   const codeMap = useMemo(() => buildCodeMap(codes), [codes])
-  const flatCodes = useMemo(() => flattenCodes(codes), [codes])
+  const flatCodes = useMemo(() => flattenCodesWithDepth(codes), [codes])
   const hotkeyMap = useMemo(() => {
     const map = new Map<number, Code>()
     for (const { code } of flatCodes) {
@@ -308,7 +302,7 @@ export function ImageDocumentViewer({ source }: Props) {
       }
       setPendingBoxSelection(null)
     },
-    [source, addSelection, addCodingToSelection]
+    [source.selections, source.guid, addCodingToSelection, t, addSelection]
   )
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -370,20 +364,20 @@ export function ImageDocumentViewer({ source }: Props) {
     if (ps || existingCodings.length > 0 || overlappingMemos.length > 0 || source) {
       setContextMenu({ x: e.clientX, y: e.clientY, context: { existingCodings, pendingSelection: ps, pdfPoint, overlappingMemos } })
     }
-  }, [pendingBoxSelection, source, contentMemos, clientToImageCoords, findPageEl])
+  }, [pendingBoxSelection, findPageEl, source, t, clientToImageCoords, contentMemos])
 
   const handleApplyCode = useCallback((codeGuid: string) => {
     if (!contextMenu?.context.pendingSelection) return
     const ps = contextMenu.context.pendingSelection
     if (ps.pdfRegion) applyCodingToRegion(codeGuid, ps.pdfRegion)
-    setContextMenu(null); setMenuHighlight(null)
+    setContextMenu(null)
   }, [contextMenu, applyCodingToRegion])
 
   const handleRemoveCoding = useCallback((selectionGuid: string, codingGuid: string) => {
     removeCoding(source.guid, selectionGuid, codingGuid)
     const sel = source.selections.find((s) => s.guid === selectionGuid)
     if (sel && sel.codings.length <= 1) removeSelection(source.guid, selectionGuid)
-    setContextMenu(null); setMenuHighlight(null)
+    setContextMenu(null)
   }, [source, removeCoding, removeSelection])
 
   const handleCreateMemo = useCallback((startCp: number, endCp: number, pdfRegion?: PdfRegionSelection) => {
@@ -443,7 +437,7 @@ export function ImageDocumentViewer({ source }: Props) {
       if (e.key === 'Escape') {
         if (boxDrag) { setBoxDrag(null); return }
         if (pendingBoxSelection) { setPendingBoxSelection(null); return }
-        if (contextMenu) { setContextMenu(null); setMenuHighlight(null); return }
+        if (contextMenu) { setContextMenu(null); return }
         return
       }
       if (!e.metaKey && !e.ctrlKey) return
@@ -468,7 +462,7 @@ export function ImageDocumentViewer({ source }: Props) {
       style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}
       onMouseDown={(e) => {
         if (contextMenu && !(e.target as HTMLElement).closest('.context-menu')) {
-          setContextMenu(null); setMenuHighlight(null)
+          setContextMenu(null)
         }
         // Clear margin-column lock when clicking outside a margin label /
         // popup, matching the plain-text + PDF viewer behavior.
@@ -476,7 +470,6 @@ export function ImageDocumentViewer({ source }: Props) {
           const t = e.target as HTMLElement
           if (!t.closest('.context-menu') && !t.closest('[data-margin-label="1"]')) {
             setLockedRange(null)
-            setHoveredRange(null)
           }
         }
       }}
@@ -495,6 +488,20 @@ export function ImageDocumentViewer({ source }: Props) {
         ref={scrollContainerRef}
         className="image-scroll-area"
         onScroll={rememberScroll}
+        tabIndex={0}
+        role="group"
+        aria-label={source.name}
+        aria-describedby={hintId}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return
+          const next = areaKey(e, e.currentTarget, pendingBoxSelection?.pdfRegion ?? null)
+          if (!next) return
+          e.preventDefault()
+          setPendingBoxSelection({ pdfRegion: next })
+          const container = e.currentTarget
+          requestAnimationFrame(() => revealArea(next, container))
+          setAnnouncement(describeArea(next, container, t))
+        }}
         style={{
           flex: 1, overflowY: 'auto', overflowX: 'auto',
           background: 'var(--bg-panel)', padding: '16px', position: 'relative',
@@ -552,12 +559,12 @@ export function ImageDocumentViewer({ source }: Props) {
         }}
         onDrop={(e) => {
           e.preventDefault()
-          const multiData = e.dataTransfer.getData('application/x-magnolia-codes')
-          if (multiData) { try { handleDrop(JSON.parse(multiData).map((c: any) => c.guid), e.clientX, e.clientY) } catch {} return }
-          const data = e.dataTransfer.getData('application/x-magnolia-code')
-          if (data) { try { handleDrop([JSON.parse(data).guid], e.clientX, e.clientY) } catch {} }
+          const guids = draggedCodeGuids(e)
+          if (guids.length > 0) handleDrop(guids, e.clientX, e.clientY)
         }}
       >
+        <span id={hintId} style={{ position: 'absolute', width: 1, height: 1, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{t('viewer.areaKeysHint')}</span>
+        <span aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{announcement}</span>
         {/* Outer flex row fills the scroll container's inner area. A
             flex:1 image-area (left) and a fixed-width margin column (right)
             sit side by side. The image-area centres the image on both
@@ -619,7 +626,6 @@ export function ImageDocumentViewer({ source }: Props) {
               alignRight
               viewportRef={scrollContainerRef}
               lockedRange={lockedRange}
-              onHoverRange={setHoveredRange}
               onHoverSelectionGuid={setHoveredSelGuid}
               onHoverRegion={setHoveredRegion}
               onLockRange={setLockedRange}
@@ -667,7 +673,7 @@ export function ImageDocumentViewer({ source }: Props) {
               the current text/region selection via handleCreateCode. */}
           <div className="context-menu-item" onClick={() => {
             useNewCodeTriggerStore.getState().request()
-            setContextMenu(null); setMenuHighlight(null)
+            setContextMenu(null)
           }}>
             {t('viewer.newCode')}
           </div>
@@ -687,8 +693,6 @@ export function ImageDocumentViewer({ source }: Props) {
                 return (
                   <div key={ec.codingGuid} className="context-menu-item" style={{ color: 'var(--menu-fg-danger)' }}
                     onClick={() => handleRemoveCoding(ec.selectionGuid, ec.codingGuid)}
-                    onMouseEnter={() => setMenuHighlight({ startCp: ec.startCp, endCp: ec.endCp })}
-                    onMouseLeave={() => setMenuHighlight(null)}
                   >
                     <span className="color-pip" style={{ background: code?.color || '#888' }} />
                     {code?.name ?? t('common.unknown')}
@@ -728,9 +732,7 @@ export function ImageDocumentViewer({ source }: Props) {
               <div style={{ padding: '4px 14px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, userSelect: 'none' }}>{t('viewer.deleteMemo')}</div>
               {contextMenu.context.overlappingMemos.map((m) => (
                 <div key={m.guid} className="context-menu-item" style={{ color: 'var(--menu-fg-danger)' }}
-                  onMouseEnter={() => setHoveredRange({ startCp: m.startCp, endCp: m.endCp })}
-                  onMouseLeave={() => setHoveredRange(null)}
-                  onClick={() => { removeMemo(m.guid); setContextMenu(null); setMenuHighlight(null) }}
+                  onClick={() => { removeMemo(m.guid); setContextMenu(null) }}
                 >
                   {m.title || t('memos.untitled')}
                 </div>
@@ -743,7 +745,7 @@ export function ImageDocumentViewer({ source }: Props) {
       {/* Memo / quote popup — matches PdfDocumentViewer exactly */}
       {memoPopup && (
         <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 99 }} onClick={() => { setMemoPopup(null); setLockedRange(null); setHoveredRange(null) }} />
+          <div style={{ position: 'fixed', inset: 0, zIndex: 99 }} onClick={() => { setMemoPopup(null); setLockedRange(null) }} />
           <div
             className="context-menu"
             style={{
@@ -759,12 +761,6 @@ export function ImageDocumentViewer({ source }: Props) {
                 key={m.guid}
                 className="context-menu-item"
                 style={{ display: 'flex', alignItems: 'center' }}
-                onMouseEnter={() => {
-                  if (m.startPosition !== undefined && m.endPosition !== undefined && m.startPosition !== m.endPosition) {
-                    setHoveredRange({ startCp: m.startPosition, endCp: m.endPosition })
-                  }
-                }}
-                onMouseLeave={() => setHoveredRange(null)}
                 onClick={() => {
                   if (m.startPosition !== undefined && m.endPosition !== undefined && m.startPosition !== m.endPosition) {
                     setLockedRange({ startCp: m.startPosition, endCp: m.endPosition })
@@ -790,17 +786,10 @@ export function ImageDocumentViewer({ source }: Props) {
                     key={`del-${m.guid}`}
                     className="context-menu-item"
                     style={{ color: 'var(--menu-fg-danger)' }}
-                    onMouseEnter={() => {
-                      if (m.startPosition !== undefined && m.endPosition !== undefined) {
-                        setHoveredRange({ startCp: m.startPosition, endCp: m.endPosition })
-                      }
-                    }}
-                    onMouseLeave={() => setHoveredRange(null)}
                     onClick={() => {
                       useQuoteStore.getState().removeQuote(m.guid)
                       setMemoPopup(null)
                       setLockedRange(null)
-                      setHoveredRange(null)
                     }}
                   >
                     {t('viewer.deleteNamed', { name: (m.title || t('viewer.quote')).slice(0, 20) })}

@@ -17,6 +17,8 @@ import { COLOURFUL_INTERFACE_ENABLED, colourfulInterfaceFromSaved } from '../../
 import { useTranslation } from 'react-i18next'
 import { LANGUAGE_IDS, normaliseLanguagePreference, resolveLanguage, setLanguagePreference, setDigitsPreference, digitChoices, digitsSample, type LanguagePreference, type DigitsPreference } from '../../i18n'
 import { keyCombo } from '../../utils/keys'
+import { keyActivate } from '../../utils/key-activate'
+import { AiAssistanceSettings } from './AiAssistanceSettings'
 
 interface FootPedalMappings {
   playPause: string
@@ -52,6 +54,8 @@ interface Preferences {
   /** The digits numbers are written in, for languages with a choice:
    *  "system" (the computer's region decides) or a CLDR numbering system. */
   digits: DigitsPreference
+  /** AI apps on this computer may use Magnolia (see src-tauri/src/mcp.rs). */
+  aiAppsEnabled: boolean
 }
 
 const DEFAULT_PREFS: Preferences = {
@@ -75,7 +79,8 @@ const DEFAULT_PREFS: Preferences = {
   toolbarStyle: 'ribbon',
   colourfulInterface: COLOURFUL_INTERFACE_ENABLED,
   language: 'system',
-  digits: 'system'
+  digits: 'system',
+  aiAppsEnabled: false
 }
 
 const TOOLBAR_STYLE_OPTIONS: { id: ToolbarStyle; labelKey: string }[] = [
@@ -105,7 +110,7 @@ const THEME_OPTIONS: ThemeOption[] = [
   { id: 'high-contrast', labelKey: 'prefs.theme.highContrast', swatch: { bg: '#000000', surface: '#ffffff', accent: '#ffff00' } }
 ]
 
-type CategoryId = 'appearance' | 'general' | 'media-playback' | 'paper-size' | 'updates' | 'cloud-sync' | 'support'
+type CategoryId = 'appearance' | 'general' | 'media-playback' | 'paper-size' | 'ai-assistance' | 'updates' | 'cloud-sync' | 'support'
 
 interface Category {
   id: CategoryId
@@ -118,6 +123,7 @@ const CATEGORIES: Category[] = [
   { id: 'appearance',     labelKey: 'prefs.cat.appearance' },
   { id: 'media-playback', labelKey: 'prefs.cat.mediaPlayback' },
   { id: 'paper-size',     labelKey: 'prefs.cat.paperSize' },
+  { id: 'ai-assistance',  labelKey: 'prefs.cat.aiAssistance' },
   { id: 'updates',        labelKey: 'prefs.cat.updates' },
   { id: 'cloud-sync',     label: 'Cloud Sync' },
   { id: 'support',        labelKey: 'prefs.cat.support' }
@@ -216,11 +222,11 @@ function AppearanceSettings({
   return (
     <div style={{ marginBottom: 24 }}>
       <h3 style={{ fontSize: 13, fontWeight: 600, marginBottom: 14, color: 'var(--text-secondary)' }}>{t('prefs.themeHeading')}</h3>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div role="radiogroup" aria-label={t('prefs.themeHeading')} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {THEME_OPTIONS.map((opt) => {
           const selected = opt.id === value
           return (
-            <div
+            <div {...keyActivate({ role: 'radio', checked: selected })}
               key={opt.id}
               onClick={() => onChange(opt.id)}
               style={{
@@ -834,7 +840,7 @@ export function PreferencesWindow({ onClose }: PreferencesWindowProps = {}) {
           category's settings). Fills remaining height. */}
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
         {/* Categories sidebar */}
-        <div style={{
+        <div role="tablist" aria-orientation="vertical" aria-label={t('tabs.preferences')} style={{
           width: 180,
           flexShrink: 0,
           borderInlineEnd: '1px solid var(--border-color)',
@@ -844,7 +850,7 @@ export function PreferencesWindow({ onClose }: PreferencesWindowProps = {}) {
           {CATEGORIES.map((cat) => {
             const active = cat.id === selectedCategory
             return (
-              <div
+              <div {...keyActivate({ role: 'tab', selected: active })}
                 key={cat.id}
                 data-pref-cat={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
@@ -888,6 +894,7 @@ export function PreferencesWindow({ onClose }: PreferencesWindowProps = {}) {
           {selected.id === 'paper-size' && (
             <PaperSizeSettings prefs={prefs} save={save} />
           )}
+          {selected.id === 'ai-assistance' && <AiAssistanceSettings prefs={prefs} save={save} />}
           {selected.id === 'updates' && <UpdatesSettings />}
           {selected.id === 'cloud-sync' && <CloudSyncSettings />}
           {selected.id === 'support' && <SupportSettings />}

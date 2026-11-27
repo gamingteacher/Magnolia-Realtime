@@ -1,9 +1,12 @@
 //! Magnolia desktop app: a Tauri shell around the React renderer, with all
 //! project I/O, conversion and system integration in Rust.
 
+pub mod mcp;
+mod access;
 mod automation;
 mod commands;
 mod i18n;
+mod media;
 mod menu;
 mod print;
 mod state;
@@ -28,6 +31,13 @@ fn qdpx_from_args(args: &[String]) -> Option<String> {
 fn open_path(app: &AppHandle, path: String) {
     windows::open_project_in_main(app, &path);
 }
+
+/// Finder opens that arrive before `setup` has run. macOS delivers the
+/// double-clicked file as `RunEvent::Opened` before the app has finished
+/// launching, when storage, preferences and the menu aren't set up yet —
+/// opening a window then panicked (storage::init not called), which
+/// macOS reports as a crash. `None` once setup is done.
+static EARLY_OPENS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(Some(Vec::new()));
 
 /// Underline misspelt words as you type, in every window. WebKit checks
 /// spelling while typing only when its `WebContinuousSpellCheckingEnabled`
@@ -87,18 +97,29 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .register_uri_scheme_protocol(print::SCHEME, |_ctx, request| {
-            let body = print::serve(request.uri().path());
             let builder =
                 tauri::http::Response::builder().header("Content-Type", "text/html; charset=utf-8");
-            match body {
-                Some(html) => builder.status(200).body(html.into_bytes()),
+            match print::serve(request.uri().path()) {
+                Some((html, csp)) => builder
+                    .header("Content-Security-Policy", csp)
+                    .status(200)
+                    .body(html.into_bytes()),
                 None => builder.status(404).body(Vec::new()),
             }
             .unwrap()
         })
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, |ctx, request, responder| {
+            media::handle(ctx.app_handle(), request, responder)
+        })
         .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
+            mcp::mcp_reply,
+            mcp::mcp_set_enabled,
+            mcp::mcp_connector_settings,
+            mcp::mcp_add_to_claude_desktop,
+            mcp::mcp_claude_desktop_found,
             commands::open_external,
+            commands::diagnostics_info,
             commands::open_project,
             zotero::zotero_get,
             zotero::zotero_file_path,
@@ -108,6 +129,8 @@ pub fn run() {
             commands::set_active_project_path,
             commands::get_file_size,
             commands::read_media,
+            media::media_size,
+            media::read_media_range,
             commands::read_checkout_marker,
             commands::check_out_project,
             commands::check_in_project,
@@ -116,11 +139,15 @@ pub fn run() {
             commands::import_merge_binary,
             commands::read_compare_binary,
             commands::save_project,
+            commands::confirm_losing_changes,
+            commands::show_message,
+            commands::ask_confirm,
             commands::save_project_as,
             commands::create_project_copy,
             commands::create_new_project_file,
             commands::pick_import_files,
             commands::read_text_files,
+            commands::dropped_file_path,
             commands::read_dropped_file,
             commands::reimport_document,
             commands::import_transcript,
@@ -144,6 +171,7 @@ pub fn run() {
             commands::update_panel_visibility,
             commands::flush_complete,
             commands::flush_heartbeat,
+            commands::flush_cancelled,
             commands::window_title_changed,
             commands::get_recent_projects,
             commands::track_recent_project,
@@ -184,17 +212,31 @@ pub fn run() {
             automation::automation_input,
             automation::automation_window_frame,
             automation::automation_set_position,
+            automation::automation_grant,
         ])
         .setup(|app| {
+            // An automated run works alongside whatever the user is doing:
+            // on macOS it's an accessory app, so its windows don't make it
+            // the active app or take the focus.
+            #[cfg(target_os = "macos")]
+            if automation::active() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             storage::init(app.handle());
             i18n::init_from_preferences(&storage::load_preferences());
+            // AI apps on this computer may use Magnolia (Preferences → AI
+            // Assistance): listen for them.
+            if storage::load_preferences().get("aiAppsEnabled") == Some(&serde_json::Value::Bool(true)) {
+                mcp::set_enabled(app.handle(), true);
+            }
             i18n::install_core_translator();
             updater::preview_at_launch(app.handle());
             menu::rebuild(app.handle());
             // Launched by double-clicking a project (or with a path argument):
             // skip the welcome screen.
             let args: Vec<String> = std::env::args().collect();
-            match qdpx_from_args(&args) {
+            let early = EARLY_OPENS.lock().unwrap().take().unwrap_or_default();
+            match qdpx_from_args(&args).or_else(|| early.last().cloned()) {
                 Some(path) => open_path(app.handle(), path),
                 None => {
                     // macOS delivers Finder opens as RunEvent::Opened right
@@ -223,7 +265,12 @@ pub fn run() {
                         .extension()
                         .is_some_and(|e| e.eq_ignore_ascii_case("qdpx"))
                 {
-                    open_path(app, path.to_string_lossy().into_owned());
+                    let path = path.to_string_lossy().into_owned();
+                    if let Some(early) = EARLY_OPENS.lock().unwrap().as_mut() {
+                        early.push(path);
+                    } else {
+                        open_path(app, path);
+                    }
                 }
             }
         }

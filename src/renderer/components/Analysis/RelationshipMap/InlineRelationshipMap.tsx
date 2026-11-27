@@ -3,8 +3,6 @@ import { MemoFab } from '../../Memos/MemoFab'
 import { useRelationshipMapStore } from '../../../stores/relationship-map-store'
 import { useDocumentStore } from '../../../stores/document-store'
 import { useMemoStore } from '../../../stores/memo-store'
-import { useQuoteStore } from '../../../stores/quote-store'
-import { useCodeStore } from '../../../stores/code-store'
 import { useTagStore } from '../../../stores/tag-store'
 import { useQueryStore } from '../../../stores/query-store'
 import { useProjectStore } from '../../../stores/project-store'
@@ -44,6 +42,7 @@ import { buildExportSvg } from './svg-export'
 import { buildExportSvgFromDom } from './dom-svg-export'
 import { EditableTitleSuffix } from '../../EditableTitleSuffix'
 import { useTranslation } from 'react-i18next'
+import type { RelationshipMapConfig } from './types'
 
 function ToolbarBtn({ active, disabled, onClick, title, children }: {
   active?: boolean; disabled?: boolean; onClick: () => void; title?: string; children: React.ReactNode
@@ -105,7 +104,7 @@ export function InlineRelationshipMap({ mapGuid }: Props) {
   const pdfFilePaths = useMemo(() => {
     const out: Record<string, string> = {}
     for (const src of sources) {
-      const fp = (src as any).formatData?.pdfFilePath ?? (src as any).formatData?.imageFilePath
+      const fp = src.formatData?.pdfFilePath ?? src.formatData?.imageFilePath
       if (fp) out[src.guid] = fp
     }
     return out
@@ -319,7 +318,7 @@ export function InlineRelationshipMap({ mapGuid }: Props) {
       }
       setElements((prev) => [...prev, newEl])
     },
-    [setElements]
+    [setElements, t]
   )
 
   // Double-click on map element → invoke the same project-level actions
@@ -405,11 +404,12 @@ export function InlineRelationshipMap({ mapGuid }: Props) {
         if (sa.toolType === 'relationship-map') {
           const rmStore = useRelationshipMapStore.getState()
           if (rmStore.maps[sa.guid]?.poppedOut) return
+          const cfg = sa.config as Partial<RelationshipMapConfig>
           rmStore.loadSavedMap(sa.guid, sa.name, {
-            elements: sa.config.elements ?? [],
-            freeTexts: sa.config.freeTexts ?? [],
-            connections: sa.config.connections ?? [],
-            pan: sa.config.pan ?? { x: 0, y: 0 }
+            elements: cfg.elements ?? [],
+            freeTexts: cfg.freeTexts ?? [],
+            connections: cfg.connections ?? [],
+            pan: cfg.pan ?? { x: 0, y: 0 }
           })
           useDocumentStore.getState().openToolTab(makeMapTabId(sa.guid))
         } else {
@@ -580,7 +580,7 @@ export function InlineRelationshipMap({ mapGuid }: Props) {
     useRelationshipMapStore.getState().setName(mapGuid, trimmed)
     setShowSaveDialog(false)
     flushMapSave()
-  }, [mapGuid, flushMapSave])
+  }, [t, mapGuid, flushMapSave])
 
   // Register the save handler so the TabBar's unsaved-changes dialog
   // can fire it when the user picks Save while closing this tab.

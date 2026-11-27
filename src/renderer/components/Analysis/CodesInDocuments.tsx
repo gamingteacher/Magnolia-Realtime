@@ -1,14 +1,10 @@
 import { Fragment, useState, useMemo, useCallback } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs, SurveyEntityRef } from '../../models/types'
+import type { AnalysisInitData, SurveyEntityRef } from '../../models/types'
 import { Icon, faFileCodeCorner } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
-import {
-  emptyDocumentFilter,
-  type DocumentFilterState
-} from '../DocumentSelector/DocumentSelector'
+import { type DocumentFilterState } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
 import { documentFilterFromConfig } from './documents-filter'
-import { truncate, countCodeInSource, toCsv, pctOfTotal, csvPctOfTotal, resolveFilteredSources, applySurveyCellScope, binarizeGrid, columnScopedData, codeRowTotal } from './analysis-helpers'
+import { truncate, countCodeInSource, toCsv, pctOfTotal, csvPctOfTotal, filteredSourcesOf, applySurveyCellScope, binarizeGrid, columnScopedData, codeRowTotal, cellScopeOf } from './analysis-helpers'
 import { generateGuid } from '../../utils/guid'
 import {
   type GroupByEntry,
@@ -36,6 +32,12 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { visualBoxColour } from '../../utils/code-colours'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '../../i18n'
+import { isCodeDrag, draggedCodeGuids } from '../../utils/code-drag'
+import type { CellScope } from '../../utils/narrow-query'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
+import { keyActivate, dropZone } from '../../utils/key-activate'
+import { useColumnWindow } from '../../utils/use-column-window'
+import { ZERO_CELL } from './zero-cell'
 
 interface Props {
   data: AnalysisInitData
@@ -63,22 +65,7 @@ interface Props {
   }
 }
 
-function parseDraggedCodes(e: React.DragEvent): string[] {
-  const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-  const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-  try {
-    let codes: { guid: string }[]
-    if (multiJson) codes = JSON.parse(multiJson)
-    else if (singleJson) codes = [JSON.parse(singleJson)]
-    else return []
-    return codes.map((c) => c.guid)
-  } catch { return [] }
-}
 
-function isCodeDrag(e: React.DragEvent): boolean {
-  return e.dataTransfer.types.includes('application/x-magnolia-code') ||
-    e.dataTransfer.types.includes('application/x-magnolia-codes')
-}
 
 /** Framework Matrix rows matching the grid's columns, in column order:
  *  a tag, category or folder stays a group (its members nest under it),
@@ -113,6 +100,7 @@ function frameworkRowsForColumns(columns: AnalysisColumn[], data: AnalysisInitDa
 
 export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.codesInDocuments.label'))
   const [docFilter, setDocFilter] = useState<DocumentFilterState>(documentFilterFromConfig(savedConfig))
   const [codeGuids, setCodeGuids] = useState<string[]>(savedConfig?.codeGuids ?? [])
   const [groupBy, setGroupBy] = useState<GroupByEntry[]>(
@@ -142,11 +130,11 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
     () => ({ codeGuids, docFilter, groupBy }),
     [codeGuids, docFilter, groupBy]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     codeGuids: savedConfig?.codeGuids ?? [],
     docFilter: documentFilterFromConfig(savedConfig),
     groupBy: savedConfig?.groupBy ?? migrateLegacyGroupBy(savedConfig?.groupByTags),
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -156,7 +144,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
 
@@ -261,20 +249,28 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
   // Tint for the derived percentage columns (subtotal-% and % of total).
   const PCT_TINT = 'color-mix(in srgb, var(--text-secondary) 6%, transparent)'
 
-  // Each subtotal column is followed by an adjacent "% of row total"
-  // column, so a category/folder band's spanning header must widen by
-  // the number of subtotal columns it contains.
-  const headerGroupSpans = useMemo(() => {
-    const spans: number[] = []
+
+  // Only the columns in view are drawn (a project's thousand documents
+  // would otherwise be tens of thousands of cells): a subtotal column
+  // brings its % column with it.
+  const colWidths = useMemo(() => columns.map((c) => (c.isSubtotal ? 100 : 50)), [columns])
+  const win = useColumnWindow(colWidths)
+  const shown = columns.slice(win.start, win.end)
+  const spacer = (px: number, edge: React.CSSProperties) =>
+    px > 0 ? <td aria-hidden="true" style={{ width: px, minWidth: px, maxWidth: px, padding: 0, ...edge }} /> : null
+  // The grouped header row, cut to the window: each band's span counts
+  // only its drawn columns.
+  const shownGroups = useMemo(() => {
+    const out: { g: (typeof headerGroups)[number]; span: number }[] = []
     let cursor = 0
     for (const g of headerGroups) {
-      let extra = 0
-      for (let k = cursor; k < cursor + g.span; k++) if (columns[k]?.isSubtotal) extra++
-      spans.push(g.span + extra)
+      let span = 0
+      for (let k = Math.max(cursor, win.start); k < Math.min(cursor + g.span, win.end); k++) span += columns[k]?.isSubtotal ? 2 : 1
+      if (span > 0) out.push({ g, span })
       cursor += g.span
     }
-    return spans
-  }, [headerGroups, columns])
+    return out
+  }, [headerGroups, columns, win.start, win.end])
 
   const addCodes = useCallback((guids: string[]) => {
     setCodeGuids((prev) => {
@@ -286,7 +282,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDropOver(false)
-    const guids = parseDraggedCodes(e)
+    const guids = draggedCodeGuids(e)
     if (guids.length > 0) addCodes(guids)
   }, [addCodes])
 
@@ -296,24 +292,18 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
   // for a respondent or tagged column,
   // that column's respondent / tag narrowing. Returns undefined when
   // there's nothing to scope (the common non-survey case).
-  const surveyScope = useCallback((col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): SurveyCellScopeArgs | undefined => {
-    const s: SurveyCellScopeArgs = {}
-    if (docFilter.questionScope?.length) s.questionScope = docFilter.questionScope
-    if (docFilter.respondentScope?.length) s.respondentScope = docFilter.respondentScope
-    if (col?.respondentRef) s.respondentScope = [col.respondentRef]
-    if (col?.tagScopeGuids?.length) s.tagGuids = col.tagScopeGuids
-    return s.questionScope || s.respondentScope || s.tagGuids ? s : undefined
-  }, [docFilter.questionScope, docFilter.respondentScope])
+  const surveyScope = useCallback(
+    (col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): CellScope | undefined => cellScopeOf(docFilter, col),
+    [docFilter]
+  )
 
   const handleDoubleClick = useCallback((rowIdx: number, colIdx: number) => {
     const val = grid[rowIdx][colIdx]
     if (val === 0) return
     const col = columns[colIdx]
-    // Always run the query against the column's actual sourceGuids
-    // (works for tags, category sub-tags, category subtotals, folders,
-    // folder docs, folder subtotals, and the catch-all "Other"). The
-    // legacy run-code-in-tag-query path was specific to the old flat-
-    // tag world and didn't generalise; the doc-scoped query does.
+    // Run against the column's own documents (works for tags, category
+    // sub-tags, subtotals, folders and the catch-all "Other"), under the
+    // tool's filter and the column's survey cells.
     window.api.sendAnalysisAction('run-code-in-doc-query', codeGuids[rowIdx], col.sourceGuids, filteredSourceGuids, surveyScope(col))
   }, [grid, codeGuids, columns, filteredSourceGuids, surveyScope])
 
@@ -363,7 +353,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
     totalRow.push(String(showGrandTotal), csvPctOfTotal(showGrandTotal, showGrandTotal))
     rows.push(totalRow)
     window.api.exportCsv(toCsv(rows), 'codes-in-documents.csv')
-  }, [columns, codeGuids, showGrid, codeMap, showRowTotals, showColTotals, showGrandTotal, binaryMode])
+  }, [t, columns, showGrandTotal, codeGuids, codeMap, showRowTotals, showGrid, binaryMode, showColTotals])
 
   // Sankey view: codes flow into document columns. Subtotal columns are
   // left out — they would double-count their child columns' flows.
@@ -398,7 +388,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
     dismissAutoGroup(entry)
     const key = groupByKey(entry)
     setGroupBy((p) => p.filter((e) => groupByKey(e) !== key))
-  }, [])
+  }, [dismissAutoGroup])
 
   const handleRename = useCallback((newName: string) => {
     setAnalysisName(newName)
@@ -510,6 +500,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
             }
           }}
           onDragLeave={() => setTagDropOver(false)}
+          {...dropZone(t('analysis.groupedBy'))}
           onDrop={handleTagDrop}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: groupBy.length > 0 ? 8 : 0, position: 'relative', zIndex: 1 }}>
@@ -543,6 +534,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
           style={{ position: 'relative' }}
           onDragOver={(e) => { if (isCodeDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropOver(true) } }}
           onDragLeave={() => setDropOver(false)}
+          {...dropZone(t('analysis.results'))}
           onDrop={handleDrop}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, position: 'relative', zIndex: 1 }}>
@@ -597,16 +589,17 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
               />
             </div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', fontSize: 11 }}>
+            <div ref={win.ref} style={{ overflowX: 'auto' }}>
+              <table {...tableKeys} style={{ borderCollapse: 'collapse', fontSize: 11 }}>
                 <thead>
                   {hasGroupedHeader && (
                     <tr>
                       <th style={{ padding: '0 6px 4px', borderBottom: '1px solid var(--border-color)' }} />
-                      {headerGroups.map((g, gi) => (
+                      {spacer(win.before, { borderBottom: '1px solid var(--border-color)' })}
+                      {shownGroups.map(({ g, span }) => (
                         <th
                           key={`hg:${g.id}`}
-                          colSpan={headerGroupSpans[gi]}
+                          colSpan={span}
                           style={{
                             padding: '4px 6px',
                             borderBottom: '1px solid var(--border-color)',
@@ -622,6 +615,7 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                           {g.label ?? ''}
                         </th>
                       ))}
+                      {spacer(win.after, { borderBottom: '1px solid var(--border-color)' })}
                       {/* Spacers above the Total and % of Total columns. */}
                       <th style={{ borderBottom: '1px solid var(--border-color)' }} />
                       <th style={{ borderBottom: '1px solid var(--border-color)' }} />
@@ -629,7 +623,8 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                   )}
                   <tr>
                     <th style={{ padding: 4, borderBottom: '1px solid var(--border-color)', textAlign: 'start', minWidth: 100, verticalAlign: 'bottom' }}>{t('analysis.code')}</th>
-                    {columns.map((col, j) => (
+                    {spacer(win.before, { borderBottom: '1px solid var(--border-color)' })}
+                    {shown.map((col, k) => { const j = win.start + k; return (
                       <Fragment key={col.id}>
                         <th
                           style={{
@@ -657,7 +652,8 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                           </th>
                         )}
                       </Fragment>
-                    ))}
+                    ) })}
+                    {spacer(win.after, { borderBottom: '1px solid var(--border-color)' })}
                     <th style={{ width: 50, minWidth: 50, maxWidth: 50, borderBottom: '1px solid var(--border-color)', verticalAlign: 'bottom', height: 80, padding: 0, position: 'relative' }}>
                       <div style={{ position: 'absolute', bottom: 6, left: '50%', transformOrigin: 'bottom left', transform: 'rotate(-20deg)', whiteSpace: 'nowrap', fontSize: 10, fontWeight: 700 }}>{t('analysis.total')}</div>
                     </th>
@@ -680,9 +676,11 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                       <td style={{ padding: '4px 6px', paddingInlineStart: 6 + depth * 14, borderBottom: '1px solid var(--border-color)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140 }}>
                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: codeMap.get(codeGuid)?.color || '#888', marginInlineEnd: 4, verticalAlign: 'middle' }} />
                         {truncate(codeMap.get(codeGuid)?.name || '', 16)}
-                        <span onClick={() => setCodeGuids((p) => p.filter((g) => g !== codeGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
+                        <span {...keyActivate({ label: t('common.remove') })} onClick={() => setCodeGuids((p) => p.filter((g) => g !== codeGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
                       </td>
-                      {columns.map((col, j) => {
+                      {spacer(win.before, { borderBottom: '1px solid var(--border-color)' })}
+                      {shown.map((col, k) => {
+                        const j = win.start + k
                         const val = showGrid[i][j]
                         // Clamp the ratio at 1: subtotal cells exceed
                         // maxVal (which deliberately excludes subtotals
@@ -700,14 +698,13 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                         const boxColor = val > 0 ? visualBoxColour(ratio) : 'var(--bg-tertiary)'
                         return (
                           <Fragment key={col.id}>
-                          <td onClick={() => handleDoubleClick(i, j)} style={{
+                          <td {...gridCell()} onClick={() => handleDoubleClick(i, j)} style={{
                             width: 50, minWidth: 50, maxWidth: 50, padding: 0,
                             borderBottom: '1px solid var(--border-color)',
                             background: col.isSubtotal ? SUBTOTAL_TINT : (inBand[j] ? BAND_TINT : undefined),
                             fontWeight: col.isSubtotal ? 700 : undefined,
                             cursor: val > 0 ? 'pointer' : 'default',
-                            color: val === 0 ? 'var(--text-muted)' : undefined,
-                            opacity: val === 0 ? 0.4 : 1
+                            ...(val === 0 ? ZERO_CELL : null)
                           }}>
                             {/* Fixed-height inner box pins the cell to
                                 exactly 32 px regardless of content type
@@ -739,15 +736,15 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                           </Fragment>
                         )
                       })}
-                      <td onClick={() => handleRowTotalClick(i)} style={{
+                      {spacer(win.after, { borderBottom: '1px solid var(--border-color)' })}
+                      <td {...gridCell()} onClick={() => handleRowTotalClick(i)} style={{
                         width: 50, minWidth: 50, maxWidth: 50, height: 32,
                         borderBottom: '1px solid var(--border-color)',
                         borderInlineStart: '2px solid var(--border-color)',
                         textAlign: 'center',
                         fontWeight: 700,
                         cursor: showRowTotals[i] > 0 ? 'pointer' : 'default',
-                        color: showRowTotals[i] === 0 ? 'var(--text-muted)' : undefined,
-                        opacity: showRowTotals[i] === 0 ? 0.4 : 1
+                        ...(showRowTotals[i] === 0 ? ZERO_CELL : null)
                       }}>
                         {formatNumber(showRowTotals[i])}
                       </td>
@@ -766,17 +763,17 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                   {/* Total row */}
                   <tr>
                     <td style={{ padding: '4px 6px', borderTop: '2px solid var(--border-color)', fontWeight: 700 }}>{t('analysis.total')}</td>
-                    {showColTotals.map((ct, j) => (
+                    {spacer(win.before, { borderTop: '2px solid var(--border-color)' })}
+                    {showColTotals.slice(win.start, win.end).map((ct, k) => { const j = win.start + k; return (
                       <Fragment key={columns[j].id}>
-                      <td onClick={() => handleColTotalClick(j)} style={{
+                      <td {...gridCell()} onClick={() => handleColTotalClick(j)} style={{
                         width: 50, minWidth: 50, maxWidth: 50, height: 32,
                         borderTop: '2px solid var(--border-color)',
                         background: columns[j].isSubtotal ? SUBTOTAL_TINT : (inBand[j] ? BAND_TINT : undefined),
                         textAlign: 'center',
                         fontWeight: 700,
                         cursor: ct > 0 ? 'pointer' : 'default',
-                        color: ct === 0 ? 'var(--text-muted)' : undefined,
-                        opacity: ct === 0 ? 0.4 : 1
+                        ...(ct === 0 ? ZERO_CELL : null)
                       }}>
                         {formatNumber(ct)}
                       </td>
@@ -792,16 +789,16 @@ export function CodesInDocuments({ data: propData, savedConfig, inTab }: Props) 
                         </td>
                       )}
                       </Fragment>
-                    ))}
-                    <td onClick={handleGrandTotalClick} style={{
+                    ) })}
+                    {spacer(win.after, { borderTop: '2px solid var(--border-color)' })}
+                    <td {...gridCell()} onClick={handleGrandTotalClick} style={{
                       width: 50, minWidth: 50, maxWidth: 50, height: 32,
                       borderTop: '2px solid var(--border-color)',
                       borderInlineStart: '2px solid var(--border-color)',
                       textAlign: 'center',
                       fontWeight: 700,
                       cursor: showGrandTotal > 0 ? 'pointer' : 'default',
-                      color: showGrandTotal === 0 ? 'var(--text-muted)' : undefined,
-                      opacity: showGrandTotal === 0 ? 0.4 : 1
+                      ...(showGrandTotal === 0 ? ZERO_CELL : null)
                     }}>
                       {formatNumber(showGrandTotal)}
                     </td>

@@ -36,7 +36,7 @@ for (const [pkgName, info] of Object.entries(packages).sort()) {
   out.push('')
   if (info.licenseFile) {
     try {
-      const text = readFileSync(info.licenseFile, 'utf8').trim()
+      const text = readFileSync(info.licenseFile, 'utf8').replace(/\r\n/g, '\n').trim()
       out.push(text)
     } catch (err) {
       out.push(`(License file unreadable: ${err.message})`)
@@ -44,6 +44,19 @@ for (const [pkgName, info] of Object.entries(packages).sort()) {
   } else {
     out.push('(No license file in package; see "License" tag above.)')
   }
+  out.push('')
+  out.push('')
+}
+
+// ── Fonts pdf.js ships beside its code ──
+// Copied into the app at /pdfjs/standard_fonts (vite.config.mts), each
+// family under its own licence, which pdf.js keeps beside the fonts.
+const fontDir = join('node_modules', 'pdfjs-dist', 'standard_fonts')
+for (const file of readdirSync(fontDir).filter((f) => f.startsWith('LICENSE_')).sort()) {
+  out.push('─'.repeat(72))
+  out.push(`pdf.js standard fonts: ${file.slice('LICENSE_'.length)} (${readdirSync(fontDir).filter((f) => !f.startsWith('LICENSE_')).filter((f) => f.toUpperCase().includes(file.slice('LICENSE_'.length))).join(', ')})`)
+  out.push('')
+  out.push(readFileSync(join(fontDir, file), 'utf8').replace(/\r\n/g, '\n').trim())
   out.push('')
   out.push('')
 }
@@ -79,7 +92,7 @@ for (const pkg of crates) {
   if (files.length === 0) out.push('(No license file in crate; see "License" tag above.)')
   for (const f of files) {
     if (files.length > 1) out.push(`[${f}]`)
-    out.push(readFileSync(join(dir, f), 'utf8').trim())
+    out.push(readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n').trim())
     out.push('')
   }
   out.push('')

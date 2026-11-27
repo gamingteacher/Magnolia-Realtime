@@ -188,7 +188,9 @@
       "github": "Magnolia on GitHub",
       "sponsor": "Sponsor Magnolia…",
       "aboutCredits": "Free and open-source qualitative data analysis.",
-      "aboutBuiltWith": "Built with Tauri, Rust, React, TipTap and PDF.js. Icons by Lucide."
+      "aboutBuiltWith": "Built with Tauri, Rust, React, TipTap and PDF.js. Icons by Lucide.",
+      "diagnostics": "Diagnostic Information…",
+      "aiAssistance": "AI Assistance"
     },
     "dialog": {
       "openProject": "Open QDPX Project",
@@ -211,7 +213,14 @@
       "codebookFileName": "Codebook",
       "importCodebook": "Import Codebook",
       "qdcCodebook": "REFI-QDA Codebook",
-      "exportPdf": "Export as PDF"
+      "exportPdf": "Export as PDF",
+      "unsavedTitle": "Your latest changes couldn’t be saved",
+      "unsavedMessage": "The latest changes to “{{name}}” couldn’t be saved: {{error}}\n\nIf you open the other project now, they’ll be lost.",
+      "unsavedMessageClose": "The latest changes to “{{name}}” couldn’t be saved: {{error}}\n\nIf you close it now, they’ll be lost.",
+      "unsavedLockedBy": "{{name}} has control of the project now",
+      "openAnyway": "Open Anyway",
+      "closeAnyway": "Close Anyway",
+      "cancel": "Cancel"
     },
     "import": {
       "legacyDoc": "Legacy Microsoft Word .doc files aren't supported. Please open the file in Word and save it as .docx.",
@@ -244,7 +253,8 @@
       "webview2Failed": "WebView2 could not print the document",
       "pdfTimedOut": "Timed out while printing to PDF",
       "noWindow": "Could not create print window: {{detail}}",
-      "noPdf": "Printing produced no PDF: {{detail}}"
+      "noPdf": "Printing produced no PDF: {{detail}}",
+      "noFilePrinter": "Magnolia makes PDFs with your system’s “Print to File” printer, and couldn’t find it. Install your system’s GTK printing support and try again."
     },
     "core": {
       "stage": {
@@ -281,9 +291,18 @@
         "noText_one": "Refusing to overwrite “{{file}}”: the project has {{count}} document, but its text isn’t loaded. This usually means the project didn’t open fully, and saving now would erase the document’s text. Reopen the project, and if the problem persists, restore it from a backup.",
         "noText_other": "Refusing to overwrite “{{file}}”: the project has {{count}} documents, but none of their text is loaded. This usually means the project didn’t open fully, and saving now would erase the documents’ text. Reopen the project, and if the problem persists, restore it from a backup.",
         "missingFiles_one": "Refusing to save “{{file}}”: the contents of {{count}} imported document couldn’t be found ({{names}}). They weren’t in memory, the temporary cache or the existing project file, so saving now would save it empty. Import the document again and try again.",
-        "missingFiles_other": "Refusing to save “{{file}}”: the contents of {{count}} imported documents couldn’t be found ({{names}}). They weren’t in memory, the temporary cache or the existing project file, so saving now would save them empty. Import the documents again and try again."
+        "missingFiles_other": "Refusing to save “{{file}}”: the contents of {{count}} imported documents couldn’t be found ({{names}}). They weren’t in memory, the temporary cache or the existing project file, so saving now would save them empty. Import the documents again and try again.",
+        "newerFormat": "“{{file}}” was saved by a newer version of Magnolia ({{savedBy}}). This version can show it but not save it, so that nothing the newer version added is lost. Update Magnolia to work on this project."
       },
-      "typesetFailed": "Magnolia couldn’t lay this document out as pages. Try saving it again in the program it came from, or saving it as a PDF and importing that."
+      "typesetFailed": "Magnolia couldn’t lay this document out as pages. Try saving it again in the program it came from, or saving it as a PDF and importing that.",
+      "save": {
+        "noPermission": "Magnolia isn’t allowed to change the project file or the folder it’s in. Check that the folder isn’t locked or read-only, or save a copy somewhere else.",
+        "diskFull": "There isn’t enough free space on the disk. Free up some space and try again.",
+        "notFound": "The project’s folder can’t be found. It may have been moved or renamed, or be on a disk that isn’t connected."
+      },
+      "caseCategory": "Case",
+      "documentDescription": "Description of {{name}}",
+      "layoutChanged": "The document’s layout changed while it was being written as a PDF. Try importing it again."
     }
   },
   "tools": {
@@ -399,7 +418,9 @@
     "maximise": "Maximise",
     "restore": "Restore",
     "close": "Close",
-    "groupTeam": "Team"
+    "groupTeam": "Team",
+    "groupAi": "AI",
+    "aiReviewTitle": "The changes AI apps have proposed, for you to approve or reject"
   },
   "project": {
     "lockedTitle": "{{name}} is working on this file — take over or create a copy to edit",
@@ -790,7 +811,16 @@
     "exportCodedPdfTitle": "Export this document as a PDF, with its coded segments highlighted and labelled",
     "exportingPdf": "Exporting…",
     "exportPdfWithCodes": "Export as PDF with Codes",
-    "exportPdfPlain": "Export as PDF"
+    "exportPdfPlain": "Export as PDF",
+    "keyboardHint": "The arrow keys move through the text, and with Shift they select it. A code’s shortcut, or Shift+F10 for the menu, then codes the selection.",
+    "selectedText": "Selected: {{text}}",
+    "videoKeysHint": "Space plays and pauses. I marks the start of a stretch to code and O its end; then a code’s shortcut, a new code or pasting a code codes it. Escape clears the marks.",
+    "markedStart": "Start marked at {{time}}.",
+    "markedStretch": "Marked {{start}} to {{end}}.",
+    "markEndBeforeStart": "The end has to come after the start.",
+    "marksCleared": "Marks cleared.",
+    "areaKeysHint": "Enter draws an area in the middle of the page. The arrows move it; with Shift they change its size, with Alt by smaller steps. Then a code’s shortcut, Shift+F10, a new code or pasting a code codes it. Escape clears it.",
+    "areaAt": "Area on page {{page}}: {{left}}% from the left, {{top}}% from the top, {{width}}% wide, {{height}}% high."
   },
   "tabs": {
     "untitledMap": "Untitled map",
@@ -800,7 +830,8 @@
     "mergeProjects": "Merge Projects",
     "unsavedChanges": "Unsaved changes",
     "closeTab": "Close tab",
-    "unsavedQuestion": "\"{{name}}\" has unsaved changes. What would you like to do?"
+    "unsavedQuestion": "\"{{name}}\" has unsaved changes. What would you like to do?",
+    "openDocuments": "Open documents"
   },
   "notes": {
     "untitled": "Untitled note",
@@ -956,6 +987,16 @@
     "text_other": "Their content was never stored in the .qdpx and can't be recovered from the file. Re-import the originals to repair the project — your codes are kept, and the next save embeds the files permanently.",
     "reimport": "Re-import…",
     "reimporting": "Re-importing…"
+  },
+  "saveFailed": {
+    "title": "Your changes aren’t being saved",
+    "retrying": "Magnolia keeps trying. You can also save the project somewhere else.",
+    "tryAgain": "Try Again",
+    "saveAs": "Save As…",
+    "saving": "Saving…",
+    "lockedBy": "{{name}} has control of the project now.",
+    "pill": "Not saved",
+    "pillTitle": "Saving this project failed, so your latest changes aren't saved. Click for details."
   },
   "memoEdit": {
     "deleteConfirm": "Delete memo \"{{title}}\"? This cannot be undone.",
@@ -1191,7 +1232,17 @@
     "save": "Save Query",
     "fromDocuments": "From these documents",
     "findContent": "Find this content",
-    "namePlaceholder": "Query name..."
+    "namePlaceholder": "Query name...",
+    "canvas": "Query",
+    "connectTo": "Connect to",
+    "replaces": "replaces {{name}}",
+    "disconnectFrom": "Disconnect from {{name}}",
+    "takes": "Takes {{names}}.",
+    "goesTo": "Goes to {{names}}.",
+    "boxKeysHint": "The arrows move it. Shift+F10 connects it to another box, or disconnects or deletes it.",
+    "operatorLabel": "Operator",
+    "removeInputN": "Remove input {{n}}",
+    "searchTextLabel": "Text to find"
   },
   "queryDesc": {
     "docs_one": "{{count}} doc",
@@ -1357,7 +1408,15 @@
     "selectedDocuments": "Selected Documents",
     "noneSelected": "No documents selected. Connect nodes to Result.",
     "survey": "Survey",
-    "statusHint": "Drag documents & tags onto canvas · Connect nodes to Result · Drag survey questions & respondents here to choose them"
+    "statusHint": "Drag documents & tags onto canvas · Connect nodes to Result · Drag survey questions & respondents here to choose them",
+    "canvas": "Document selection",
+    "categoryLabel": "Category",
+    "valueLabel": "Value",
+    "value2Label": "Second value",
+    "typeLabel": "Document type",
+    "folderLabel": "Folder",
+    "removeDoc": "Remove {{name}}",
+    "documentsInBox": "Documents in this box"
   },
   "prefs": {
     "cat": {
@@ -1366,7 +1425,8 @@
       "mediaPlayback": "Media Playback",
       "paperSize": "Paper Size",
       "updates": "Updates",
-      "support": "Support Magnolia"
+      "support": "Support Magnolia",
+      "aiAssistance": "AI Assistance"
     },
     "toolbarStyle": {
       "ribbon": "Ribbon",
@@ -1445,7 +1505,8 @@
       "logbook": "Logbook",
       "memos": "Memos",
       "quotes": "Quotes",
-      "tabs": "Tabs"
+      "tabs": "Tabs",
+      "ai": "AI Assistance"
     },
     "mergeBlocks": "Finish or cancel the merge to use other panels",
     "noCodesInReport": "Codes can’t be added to a report",
@@ -1772,7 +1833,12 @@
     "networkNote": "{{shown}}. Lines join the words that follow each other in them; left-out words aren’t drawn.",
     "comingSoon": "{{name}} — table generation for {{tool}} is coming soon.",
     "couldNotRegenerate": "Could not regenerate this analysis.",
-    "respondentN": "Respondent {{n}}"
+    "respondentN": "Respondent {{n}}",
+    "codeOrder": "Order of codes",
+    "preview": "Preview",
+    "previewUpdating": "Updating…",
+    "showPreview": "Show Preview",
+    "hidePreview": "Hide Preview"
   },
   "map": {
     "doubleClickToEdit": "Double-click to edit",
@@ -1823,7 +1889,12 @@
       "survey-respondent": "RESP",
       "survey-question": "QUESTION",
       "survey-cell": "ANSWER"
-    }
+    },
+    "text": "Text",
+    "connectTo": "Connect to",
+    "disconnectFrom": "Disconnect from {{name}}",
+    "linkedTo": "Linked to {{names}}.",
+    "boxKeysHint": "The arrows move it, Enter opens it, Delete deletes it. Shift+F10 connects it to another box or disconnects it."
   },
   "memoPlace": {
     "deletedDocuments": "Deleted documents",
@@ -2079,5 +2150,148 @@
     "singleProject": "in only one project",
     "computed": "Computed",
     "reportEmpty": "Save the analysis with results to show it here."
+  },
+  "newerFormat": {
+    "title": "Opened read-only",
+    "text": "This project was saved by a newer version of Magnolia ({{savedBy}}). You can look through it here, but changes won’t be saved, so that nothing the newer version added is lost. Update Magnolia to work on it.",
+    "cantSave": "This project was saved by a newer version of Magnolia ({{savedBy}}), so this version can’t save it or a copy of it. Update Magnolia to work on it.",
+    "pill": "Read-only",
+    "pillTitle": "A newer Magnolia saved this project, so changes can't be saved. Click for details."
+  },
+  "notKept": {
+    "title": "Some of this project can’t be kept in Magnolia",
+    "intro": "It was made in another program, and holds things Magnolia has no place for:",
+    "documentCodings_one": "{{count}} coding of a whole recording that has no transcript",
+    "documentCodings_other": "{{count}} codings of whole recordings that have no transcript",
+    "memoCodings_one": "{{count}} coding in a memo",
+    "memoCodings_other": "{{count}} codings in memos",
+    "memoAttachments_one": "{{count}} memo attached to a code, a coding, a link or a stretch of a recording (the memo is kept, but not attached)",
+    "memoAttachments_other": "{{count}} memos attached to codes, codings, links or stretches of recordings (the memos are kept, but not attached)",
+    "descriptions_one": "{{count}} description of a transcript, memo or variable",
+    "descriptions_other": "{{count}} descriptions of transcripts, memos or variables",
+    "attachedTexts_one": "{{count}} text attached to a picture or an area of a PDF",
+    "attachedTexts_other": "{{count}} texts attached to pictures or areas of PDFs",
+    "links_one": "{{count}} link between two items",
+    "links_other": "{{count}} links between items",
+    "caseLinks_one": "{{count}} link from a case to a code or a passage",
+    "caseLinks_other": "{{count}} links from cases to codes or passages",
+    "setMemos_one": "{{count}} memo in a set",
+    "setMemos_other": "{{count}} memos in sets",
+    "extraTranscripts_one": "{{count}} extra transcript of a recording (only a recording’s first is kept)",
+    "extraTranscripts_other": "{{count}} extra transcripts of recordings (only each recording’s first is kept)",
+    "advice": "Nothing has changed in the file yet, but once Magnolia saves the project over it, these will be gone from it. To keep the original as it is, save the project as a new file now.",
+    "pill": "Not all kept",
+    "pillTitle": "This file holds things Magnolia can't keep: saving over it leaves them out. Click for details."
+  },
+  "keys": {
+    "pickedUp": "Picked up {{name}}. Go to where it belongs and press {{paste}} to put it there, or Escape to cancel.",
+    "put": "Put {{name}} there.",
+    "cantPut": "{{name}} can’t go there.",
+    "cancelled": "Put down."
+  },
+  "diagnostics": {
+    "title": "Diagnostic Information",
+    "short": "Diagnostics",
+    "description": "Versions, settings and recent errors, to include when reporting a problem",
+    "explain": "When you report a problem, include this. It holds Magnolia's and your system's versions, a few settings, how large the project is, and the last errors Magnolia met, but nothing from the project itself (error messages can name a document).",
+    "gathering": "Gathering…",
+    "copy": "Copy",
+    "copied": "Copied. Paste it into your report.",
+    "copyFailed": "Couldn't copy: select the text and copy it instead."
+  },
+  "ai": {
+    "log": {
+      "title_one": "AI Assistance: {{count}} change approved",
+      "title_other": "AI Assistance: {{count}} changes approved",
+      "newCode": "New code **{{name}}**",
+      "editCode": "Changed the code **{{name}}**",
+      "addCoding": "Coded “{{quote}}” in {{document}} with **{{code}}**",
+      "removeCoding": "Removed **{{code}}** from “{{quote}}” in {{document}}",
+      "proposedBy": "Proposed by {{model}}."
+    },
+    "fail": {
+      "noParent": "The code it was to go under isn't in the project any more.",
+      "noCode": "The code isn't in the project any more.",
+      "noDocument": "The document isn't in the project any more.",
+      "textChanged": "The document's text has changed there since it was proposed.",
+      "codingGone": "That coding isn't in the project any more."
+    },
+    "pane": {
+      "openSettings": "Open Preferences",
+      "appAsks": "{{name}} wants to use this project.",
+      "appsTitle": "Let AI apps on this computer use this project?",
+      "allowApps": "Allow",
+      "notNow": "Not Now",
+      "stopApps": "Revoke AI Access",
+      "responsibility": "It is your responsibility to ensure that your use of artificial intelligence complies with all legal and ethical obligations you owe towards relevant stakeholders."
+    },
+    "review": {
+      "title": "AI Assistance",
+      "show": "Show",
+      "filter": {
+        "pending": "To Review ({{count}})",
+        "approved": "Approved ({{count}})",
+        "denied": "Rejected ({{count}})"
+      },
+      "empty": {
+        "pending": "Nothing to review. Ask your desktop AI app for suggested codes or codings.",
+        "approved": "No changes approved yet.",
+        "denied": "No changes rejected."
+      },
+      "approve": "Approve",
+      "deny": "Reject",
+      "approveAll": "Approve All",
+      "denyAll": "Reject All",
+      "applied_one": "{{count}} change made. Undo takes it back.",
+      "applied_other": "{{count}} changes made. Undo takes them back.",
+      "appliedSome": "{{count}} made; {{failed}} couldn't be (see Rejected).",
+      "denied_one": "{{count}} change rejected.",
+      "denied_other": "{{count}} changes rejected.",
+      "kind": {
+        "newCode": "New code",
+        "removal": "Remove coding",
+        "editCode": "Change to code",
+        "coding": "New coding"
+      },
+      "rename": "Rename to “{{name}}”",
+      "describe": "New description",
+      "noDescription": "none",
+      "moveUnder": "Move under {{name}}",
+      "moveTop": "Move to the top level",
+      "missingCode": "(a code no longer in the project)",
+      "missingDocument": "(a document no longer in the project)",
+      "reason": "The AI's reason: {{reason}}",
+      "alsoApproves_one": "Approving this also approves the new code it needs.",
+      "alsoApproves_other": "Approving this also approves the {{count}} new codes it needs.",
+      "failed": "Couldn't be made: {{why}}",
+      "showInDocument": "Show in document",
+      "status": {
+        "approved": "Approved",
+        "denied": "Rejected",
+        "failed": "Not made",
+        "pending": "To review"
+      },
+      "appsOff": "AI apps on this computer can't use Magnolia yet: allow them in Preferences. Then the codes and codings that Claude Desktop (or another AI app) suggests appear here, for you to approve or reject.",
+      "position": "{{n}} of {{count}}",
+      "listLabel": "Proposed changes",
+      "viewFocused": "Focused",
+      "viewList": "List",
+      "keyApprove": "R",
+      "keyReject": "E",
+      "keysMove": "↑ ↓ to move",
+      "keysList": "↑ ↓ to move · Space to open or close · {{approve}} or Enter to approve · {{reject}} or Delete to reject"
+    },
+    "apps": {
+      "intro": "With a Claude subscription, you can use Claude Desktop with Magnolia, with no API key: it reads the open project and suggests changes, which you approve or deny in Magnolia. Other apps that support the Model Context Protocol (MCP) work too.",
+      "allow": "Let AI apps on this computer use Magnolia",
+      "howProjects": "Each project is still asked first, in its AI Assistance pane. What an app reads is listed there, and the changes it proposes wait in the AI Assistance Viewer. The app sends what it reads to its own AI service.",
+      "addToClaude": "Add Magnolia to Claude Desktop",
+      "added": "Added. Quit and reopen Claude Desktop, and Magnolia appears among its connectors.",
+      "noClaude": "Claude Desktop isn't installed on this computer.",
+      "badSettings": "Magnolia couldn't read Claude Desktop's settings file, so it left it as it was. Add Magnolia by hand (see Other apps).",
+      "addFailed": "Magnolia couldn't change Claude Desktop's settings ({{detail}}).",
+      "otherApps": "Other apps",
+      "otherAppsText": "In another app's settings for MCP servers, add this:"
+    }
   }
 }

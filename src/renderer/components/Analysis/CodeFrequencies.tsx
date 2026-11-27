@@ -1,15 +1,11 @@
 import { Trans } from 'react-i18next'
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
-import type { AnalysisInitData, SurveyCellScopeArgs, SurveyEntityRef } from '../../models/types'
+import type { AnalysisInitData, SurveyEntityRef } from '../../models/types'
 import { Icon, faChartBar, faCircleInfo } from '../Icon'
-import { toolColors } from '../../utils/tool-colors'
-import {
-  emptyDocumentFilter,
-  type DocumentFilterState
-} from '../DocumentSelector/DocumentSelector'
+import { type DocumentFilterState } from '../DocumentSelector/DocumentSelector'
 import { DocumentsSection } from './DocumentsSection'
 import { documentFilterFromConfig } from './documents-filter'
-import { truncate, codeFrequencyInSource, sizeEstimated, isAverageColumn, toCsv, resolveFilteredSources, applySurveyCellScope } from './analysis-helpers'
+import { truncate, codeFrequencyInSource, sizeEstimated, isAverageColumn, toCsv, filteredSourcesOf, applySurveyCellScope, cellScopeOf } from './analysis-helpers'
 import { usePageSizes } from '../../utils/region-sizes'
 import { useDocumentStore } from '../../stores/document-store'
 import { generateGuid } from '../../utils/guid'
@@ -35,6 +31,13 @@ import { useRegisterToolSave } from '../../hooks/use-register-tool-save'
 import { useThemeSvgColors, SVG_FONT_FAMILY } from '../../utils/use-theme-svg-colors'
 import { useTranslation } from 'react-i18next'
 import { formatPercent, t as tr } from '../../i18n'
+import { draggedCodeGuids } from '../../utils/code-drag'
+import type { CellScope } from '../../utils/narrow-query'
+import { keyActivate, dropZone } from '../../utils/key-activate'
+import { gridCell, useGridKeyboard } from '../../utils/use-grid-keyboard'
+import { ZERO_CELL } from './zero-cell'
+import { useColumnWindow, useScrollView } from '../../utils/use-column-window'
+import { flushSync } from 'react-dom'
 
 interface Props {
   data: AnalysisInitData
@@ -66,8 +69,12 @@ function columnLabel(col: { label: string; sourceGuids: string[] }, max?: number
   return isAverageColumn(col) ? tr('codeFreq.averageLabel', { label: name }) : name
 }
 
+/** Colours for the chart's series, one per column. */
+const SERIES_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16']
+
 export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
   const { t } = useTranslation()
+  const tableKeys = useGridKeyboard(t('tools.codeFrequencies.label'))
   const [docFilter, setDocFilter] = useState<DocumentFilterState>(documentFilterFromConfig(savedConfig))
   const [codeGuids, setCodeGuids] = useState<string[]>(savedConfig?.codeGuids ?? [])
   const [groupBy, setGroupBy] = useState<GroupByEntry[]>(
@@ -118,11 +125,11 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
     () => ({ codeGuids, docFilter, groupBy }),
     [codeGuids, docFilter, groupBy]
   )
-  const initialBaseline = useMemo(() => ({
+  const [initialBaseline] = useState(() => ({
     codeGuids: savedConfig?.codeGuids ?? [],
     docFilter: documentFilterFromConfig(savedConfig),
     groupBy: savedConfig?.groupBy ?? migrateLegacyGroupBy(savedConfig?.groupByTags),
-  }), [])
+  }))
   const { dirty, baseline, setBaseline } = useToolDirtyState(currentConfig, initialBaseline, inTab)
 
   const handleDiscard = useCallback(() => {
@@ -132,7 +139,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
   }, [baseline])
 
   const filteredSourceGuids = useMemo(
-    () => resolveFilteredSources(data, docFilter.sourceGuids, docFilter.tagGuids, docFilter.tagExcludeGuids, docFilter.typeInclude, docFilter.typeExclude),
+    () => filteredSourcesOf(data, docFilter),
     [data, docFilter]
   )
 
@@ -140,14 +147,10 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
   // against the same subset: the survey questions and respondents
   // chosen in From these documents plus, for a
   // respondent / tagged column, that column's narrowing.
-  const surveyScope = useCallback((col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): SurveyCellScopeArgs | undefined => {
-    const s: SurveyCellScopeArgs = {}
-    if (docFilter.questionScope?.length) s.questionScope = docFilter.questionScope
-    if (docFilter.respondentScope?.length) s.respondentScope = docFilter.respondentScope
-    if (col?.respondentRef) s.respondentScope = [col.respondentRef]
-    if (col?.tagScopeGuids?.length) s.tagGuids = col.tagScopeGuids
-    return s.questionScope || s.respondentScope || s.tagGuids ? s : undefined
-  }, [docFilter.questionScope, docFilter.respondentScope])
+  const surveyScope = useCallback(
+    (col?: { respondentRef?: SurveyEntityRef; tagScopeGuids?: string[] }): CellScope | undefined => cellScopeOf(docFilter, col),
+    [docFilter]
+  )
 
   // Auto-add a Group-by chip for each survey and notebook in scope.
   const dismissAutoGroup = useAutoGroupBy(filteredSourceGuids, data, savedConfig, setGroupBy)
@@ -223,20 +226,31 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
   }, [columns, headerGroups])
   const BAND_TINT = 'color-mix(in srgb, var(--text-secondary) 4%, transparent)'
 
+  // Only the table's columns in view are drawn (see use-column-window).
+  const colWidths = useMemo(() => columns.map(() => 60), [columns])
+  const win = useColumnWindow(colWidths)
+  const shown = columns.slice(win.start, win.end)
+  const spacer = (px: number) =>
+    px > 0 ? <td aria-hidden="true" style={{ width: px, minWidth: px, maxWidth: px, padding: 0, borderBottom: '1px solid var(--border-color)' }} /> : null
+  const shownGroups = useMemo(() => {
+    const out: { g: (typeof headerGroups)[number]; span: number }[] = []
+    let cursor = 0
+    for (const g of headerGroups) {
+      const span = Math.max(0, Math.min(cursor + g.span, win.end) - Math.max(cursor, win.start))
+      if (span > 0) out.push({ g, span })
+      cursor += g.span
+    }
+    return out
+  }, [headerGroups, win.start, win.end])
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
-    const multiJson = e.dataTransfer.getData('application/x-magnolia-codes')
-    const singleJson = e.dataTransfer.getData('application/x-magnolia-code')
-    try {
-      let codes: { guid: string }[]
-      if (multiJson) codes = JSON.parse(multiJson)
-      else if (singleJson) codes = [JSON.parse(singleJson)]
-      else return
-      setCodeGuids((prev) => {
-        const existing = new Set(prev)
-        return [...prev, ...codes.filter((c) => !existing.has(c.guid)).map((c) => c.guid)]
-      })
-    } catch { /* ignore */ }
+    const guids = draggedCodeGuids(e)
+    if (guids.length === 0) return
+    setCodeGuids((prev) => {
+      const existing = new Set(prev)
+      return [...prev, ...guids.filter((g) => !existing.has(g))]
+    })
   }, [])
 
   const handleExportCsv = useCallback(() => {
@@ -246,7 +260,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
       rows.push([codeMap.get(codeGuids[i])?.name || '', ...grid[i].map((v) => v.toFixed(1) + '%')])
     }
     window.api.exportCsv(toCsv(rows), 'code-frequencies.csv')
-  }, [columns, codeGuids, grid, codeMap])
+  }, [columns, t, codeGuids, codeMap, grid])
 
   const handleTagDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -259,7 +273,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
     dismissAutoGroup(entry)
     const key = groupByKey(entry)
     setGroupBy((p) => p.filter((e) => groupByKey(e) !== key))
-  }, [])
+  }, [dismissAutoGroup])
 
   const handleRename = useCallback((newName: string) => {
     setAnalysisName(newName)
@@ -292,13 +306,26 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
 
   // Bar chart dimensions, scaled to data so the chart looks
   // proportionate regardless of how many codes / series are shown.
-  const chartW = Math.max(400, codeGuids.length * (columns.length * 16 + 30) + 60)
+  // Exactly as wide as its bars: each code's group is a 14 px bar per
+  // column plus 10, groups 16 apart, after the 40 px axis margin and a 20
+  // px gap (as the bars are placed below), with 20 px to spare.
+  const chartW = Math.max(400, 40 + 20 + codeGuids.length * (columns.length * 14 + 10 + 16) + 20)
   // Height grows with the number of codes (groups). Driving from
   // codeGuids.length is more visible than tracking chartW, because
   // chartW already grows quickly with series and would otherwise
   // dominate the formula. The clamp keeps a usable plot area for
   // a single code and bounds the chart at ~one screen tall.
   const chartH = Math.min(560, Math.max(220, 160 + codeGuids.length * 24))
+  // Only the bars in view are drawn (a bar per code per column is tens of
+  // thousands on a large project), except while the chart is exported.
+  const chartView = useScrollView(chartW > 6000)
+  const [drawAllBars, setDrawAllBars] = useState(false)
+  const barRange = (groupX: number, n: number): [number, number] => {
+    if (drawAllBars || chartW <= 6000) return [0, n]
+    const lo = chartView.view.offset - chartView.margin - groupX
+    const hi = chartView.view.offset + chartView.view.width + chartView.margin - groupX
+    return [Math.max(0, Math.floor(lo / 14)), Math.min(n, Math.ceil(hi / 14))]
+  }
 
   // Font sizes scale with chart height. The 8 px floor matches the
   // previous fixed value (legible on the smallest chart); the upper
@@ -315,8 +342,6 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
   const barMaxH = chartH - marginBottom - 10
   const maxPct = useMemo(() => Math.max(1, ...grid.flat()), [grid])
 
-  // Assign colors to columns for chart series
-  const seriesColors = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16']
 
   const handleExportChart = useCallback(() => {
     if (!chartRef.current) return
@@ -339,7 +364,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
     const items = columns.map((col, ci) => {
       const label = columnLabel(col, 20)
       return {
-        color: seriesColors[ci % seriesColors.length],
+        color: SERIES_COLORS[ci % SERIES_COLORS.length],
         label,
         width: SWATCH + SWATCH_GAP + label.length * CHAR_W
       }
@@ -381,11 +406,14 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
     }
 
     const totalH = legendH + chartH
+    // Every bar, not just those in view.
+    flushSync(() => setDrawAllBars(true))
     const chartHtml = chartRef.current.outerHTML
+    setDrawAllBars(false)
     const combined = `<svg xmlns="http://www.w3.org/2000/svg" width="${chartW}" height="${totalH}" viewBox="0 0 ${chartW} ${totalH}"><rect width="${chartW}" height="${totalH}" fill="#ffffff"/>${legendParts.join('')}<g transform="translate(0, ${legendH})">${chartHtml}</g></svg>`
 
     window.api.exportSvg(combined, 'code-frequencies-chart.svg')
-  }, [columns, seriesColors, themeColors, chartW, chartH])
+  }, [columns, themeColors, chartW, chartH])
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -462,6 +490,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
             }
           }}
           onDragLeave={() => setTagDropOver(false)}
+          {...dropZone(t('analysis.groupedBy'))}
           onDrop={handleTagDrop}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: groupBy.length > 0 ? 8 : 0, position: 'relative', zIndex: 1 }}>
@@ -501,6 +530,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
             }
           }}
           onDragLeave={() => setDropOver(false)}
+          {...dropZone(t('analysis.results'))}
           onDrop={(e) => { setDropOver(false); handleDrop(e) }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, position: 'relative', zIndex: 1 }}>
@@ -570,16 +600,19 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
               {t('analysis.buildGridHint')}
             </div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ borderCollapse: 'collapse', fontSize: 11 }}>
+            <div ref={win.ref} style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label={t('tools.codeFrequencies.label')}>
+              {/* Room at the end for the last column's slanted label, so the
+                  scroll width is the same whether it's drawn or not. */}
+              <table {...tableKeys} style={{ borderCollapse: 'collapse', fontSize: 11, marginInlineEnd: 140 }}>
                 <thead>
                   {hasGroupedHeader && (
                     <tr>
                       <th style={{ padding: '0 6px 4px', borderBottom: '1px solid var(--border-color)' }} />
-                      {headerGroups.map((g) => (
+                      {spacer(win.before)}
+                      {shownGroups.map(({ g, span }) => (
                         <th
                           key={`hg:${g.id}`}
-                          colSpan={g.span}
+                          colSpan={span}
                           style={{
                             padding: '4px 6px',
                             borderBottom: '1px solid var(--border-color)',
@@ -595,11 +628,13 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                           {g.label ?? ''}
                         </th>
                       ))}
+                      {spacer(win.after)}
                     </tr>
                   )}
                   <tr>
                     <th style={{ padding: 4, borderBottom: '1px solid var(--border-color)', textAlign: 'start', minWidth: 100, verticalAlign: 'bottom' }}>{t('analysis.code')}</th>
-                    {columns.map((col, j) => (
+                    {spacer(win.before)}
+                    {shown.map((col, k) => { const j = win.start + k; return (
                       <th
                         key={col.id}
                         style={{
@@ -616,7 +651,8 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                           {columnLabel(col, 24)}
                         </div>
                       </th>
-                    ))}
+                    ) })}
+                    {spacer(win.after)}
                   </tr>
                 </thead>
                 <tbody>
@@ -625,20 +661,23 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                       <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border-color)', fontWeight: 600, maxWidth: 120, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: codeMap.get(codeGuid)?.color || '#888', marginInlineEnd: 4, verticalAlign: 'middle' }} />
                         {truncate(codeMap.get(codeGuid)?.name || '', 16)}
-                        <span onClick={() => setCodeGuids((p) => p.filter((g) => g !== codeGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
+                        <span {...keyActivate({ label: t('common.remove') })} onClick={() => setCodeGuids((p) => p.filter((g) => g !== codeGuid))} style={{ marginInlineStart: 4, fontSize: 9, color: 'var(--text-muted)', cursor: 'pointer' }}>x</span>
                       </td>
-                      {columns.map((col, j) => {
+                      {spacer(win.before)}
+                      {shown.map((col, k) => {
+                        const j = win.start + k
                         const val = grid[i][j]
                         return (
                           <td
                             key={col.id}
+                            {...gridCell()}
                             style={{
                               padding: '4px 6px',
                               borderBottom: '1px solid var(--border-color)',
                               background: inBand[j] ? BAND_TINT : undefined,
                               textAlign: 'center',
-                              color: val === 0 ? 'var(--text-muted)' : undefined,
-                              opacity: val === 0 ? 0.4 : 1,
+                              // A zero recedes, still readable (zero-cell.ts).
+                              ...(val === 0 ? ZERO_CELL : null),
                               cursor: val > 0 ? 'pointer' : undefined
                             }}
                             onClick={() => {
@@ -651,6 +690,7 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                           </td>
                         )
                       })}
+                      {spacer(win.after)}
                     </tr>
                   ))}
                 </tbody>
@@ -687,13 +727,13 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
             <div style={{ display: 'flex', gap: 12, marginBottom: 8, flexWrap: 'wrap' }}>
               {columns.map((col, ci) => (
                 <div key={col.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
-                  <div style={{ width: 10, height: 10, background: seriesColors[ci % seriesColors.length], borderRadius: 2 }} />
+                  <div style={{ width: 10, height: 10, background: SERIES_COLORS[ci % SERIES_COLORS.length], borderRadius: 2 }} />
                   {columnLabel(col, 20)}
                 </div>
               ))}
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
+            <div ref={chartView.ref} style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label={t('tools.codeFrequencies.label')}>
               <svg ref={chartRef} width={chartW} height={chartH} style={{ background: 'var(--bg-primary)', borderRadius: 'var(--radius-sm)' }}>
                 {/* Y axis */}
                 <line x1={marginInlineStart} y1={5} x2={marginInlineStart} y2={chartH - marginBottom} stroke={themeColors.borderColor} />
@@ -712,9 +752,11 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                 {codeGuids.map((codeGuid, ci) => {
                   const groupW = columns.length * 14 + 10
                   const groupX = marginInlineStart + 20 + ci * (groupW + 16)
+                  const [from, to] = barRange(groupX, columns.length)
                   return (
                     <g key={codeGuid}>
-                      {columns.map((col, si) => {
+                      {columns.slice(from, to).map((col, k) => {
+                        const si = from + k
                         const val = grid[ci][si]
                         const barH = (val / Math.max(maxPct, 100)) * barMaxH
                         const barX = groupX + si * 14
@@ -726,23 +768,13 @@ export function CodeFrequencies({ data: propData, savedConfig, inTab }: Props) {
                             y={barY}
                             width={12}
                             height={Math.max(0, barH)}
-                            fill={seriesColors[si % seriesColors.length]}
+                            fill={SERIES_COLORS[si % SERIES_COLORS.length]}
                             opacity={0.85}
                             rx={1}
                             style={{ cursor: val > 0 ? 'pointer' : undefined }}
                             onClick={() => {
-                              if (val > 0) {
-                                if (groupBy.length > 0) {
-                                  if (col.id === '__other') {
-                                    const tagGuids = groupBy.flatMap((g) => g.kind === 'tag' ? [g.tagGuid] : [])
-                                    window.api.sendAnalysisAction('run-code-in-tag-query', codeGuid, null, tagGuids, surveyScope())
-                                  } else {
-                                    window.api.sendAnalysisAction('run-code-in-tag-query', codeGuid, col.id, undefined, surveyScope())
-                                  }
-                                } else {
-                                  window.api.sendAnalysisAction('run-code-in-doc-query', codeGuid, col.sourceGuids, filteredSourceGuids, surveyScope(col))
-                                }
-                              }
+                              // As in the table: the code in the column's cells.
+                              if (val > 0) window.api.sendAnalysisAction('run-code-in-doc-query', codeGuid, col.sourceGuids, filteredSourceGuids, surveyScope(col))
                             }}
                           >
                             <title>{t('codeFreq.barTitle', { code: codeMap.get(codeGuid)?.name, value: formatPercent(val), column: columnLabel(col) })}</title>

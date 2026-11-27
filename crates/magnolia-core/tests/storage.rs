@@ -7,17 +7,18 @@
 mod common;
 use common::*;
 use magnolia_core::binary_store::{
-    BinaryStore, archive_file_name_from_handle, archive_handle, archive_handle_for_file,
+    BinaryStore, MediaSource, archive_file_name_from_handle, archive_handle, archive_handle_for_file,
 };
 use magnolia_core::qdpx::archive::{
     Archive, decode_maybe_windows1252, read_archive_file, read_entry,
 };
 use magnolia_core::qdpx::checkout::{
+    LOCK_SLOT_LEN,
     CheckoutAction, read_checkout_marker, read_editor_info, write_checkout_marker,
 };
 use magnolia_core::qdpx::codebook::{deserialize_codebook, serialize_codebook};
 use magnolia_core::qdpx::reader::read_qdpx;
-use magnolia_core::qdpx::writer::{WriteError, WriteOptions, write_qdpx};
+use magnolia_core::qdpx::writer::{WriteError, WriteOptions, save_error_text, write_qdpx};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -291,13 +292,116 @@ fn save_preserves_lock_and_project_id() {
 }
 
 #[test]
-fn save_adds_no_lock_to_a_never_checked_out_project() {
+fn save_leaves_a_never_checked_out_project_unlocked() {
     let d = temp();
     let path = p(&d, "never.qdpx");
     make_zip(&path, &[("project.qde", QDE)]);
     write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, "")).unwrap();
-    assert!(read_entry(&path, "magnolia-lock.json").is_none());
-    assert!(read_entry(&path, "magnolia-project-id.json").is_none());
+    assert!(read_checkout_marker(&path).is_none());
+    // The empty lock slot and an id are there, ready for checking out in place.
+    assert_eq!(read_entry(&path, "magnolia-lock.json").unwrap().len(), LOCK_SLOT_LEN);
+    assert!(json_entry(&path, "magnolia-project-id.json").unwrap()["projectId"].is_string());
+}
+
+/// Every entry reads back whole, CRC checked.
+fn all_entries_intact(path: &std::path::Path) {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap_or_else(|e| panic!("entry {i}: {e}"));
+    }
+}
+
+#[cfg(unix)]
+fn inode(path: &std::path::Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).unwrap().ino()
+}
+
+#[test]
+fn checking_out_and_in_changes_only_the_lock_in_place() {
+    let d = temp();
+    let path = p(&d, "inplace.qdpx");
+    // Saved by this Magnolia: it has the slot and an id. A big entry stands
+    // in for a video, which must not be copied.
+    make_zip(&path, &[("project.qde", QDE)]);
+    let video = vec![7u8; 3 << 20];
+    write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, "")).unwrap();
+    {
+        let mut z = zip::ZipWriter::new_append(std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap()).unwrap();
+        z.start_file("sources/big.mp4", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        std::io::Write::write_all(&mut z, &video).unwrap();
+        z.finish().unwrap();
+    }
+    let size = std::fs::metadata(&path).unwrap().len();
+    #[cfg(unix)]
+    let ino = inode(&path);
+    let id = json_entry(&path, "magnolia-project-id.json").unwrap()["projectId"].clone();
+
+    let r = write_checkout_marker(&path, "Alice", CheckoutAction::CheckOut { steal: false }).unwrap();
+    assert!(r.ok);
+    assert_eq!(read_checkout_marker(&path).unwrap().user_name, "Alice");
+    assert_eq!(r.marker.unwrap().project_id, id.as_str().unwrap());
+    // The same file, the same size: written in place, not rebuilt.
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
+    #[cfg(unix)]
+    assert_eq!(inode(&path), ino);
+    all_entries_intact(&path);
+    assert_eq!(read_entry(&path, "sources/big.mp4").unwrap(), video);
+
+    // Someone else is refused, in place too.
+    let r = write_checkout_marker(&path, "Bob", CheckoutAction::CheckOut { steal: false }).unwrap();
+    assert!(!r.ok);
+    assert_eq!(read_checkout_marker(&path).unwrap().user_name, "Alice");
+
+    let r = write_checkout_marker(&path, "Alice", CheckoutAction::CheckIn).unwrap();
+    assert!(r.ok);
+    assert!(read_checkout_marker(&path).is_none());
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
+    #[cfg(unix)]
+    assert_eq!(inode(&path), ino);
+    all_entries_intact(&path);
+    // A save keeps the holder.
+    write_checkout_marker(&path, "Alice", CheckoutAction::CheckOut { steal: false }).unwrap();
+    let allowed = WriteOptions { allow_empty: true, ..opts(None, "") };
+    write_qdpx(&path, &mut empty_project(), &Map::new(), &allowed).unwrap();
+    assert_eq!(read_checkout_marker(&path).unwrap().user_name, "Alice");
+}
+
+#[test]
+fn an_old_style_lock_is_rewritten_once_then_updated_in_place() {
+    let d = temp();
+    let path = p(&d, "old.qdpx");
+    // As Magnolia 2.2 left it: a compressed lock entry, no slot.
+    let lock = json!({ "projectId": "old-id", "userName": "Alice", "checkedOutAt": "2024-01-01T00:00:00.000Z" });
+    make_zip(&path, &[("project.qde", QDE), ("magnolia-project-id.json", br#"{"projectId":"old-id"}"#), ("magnolia-lock.json", lock.to_string().as_bytes())]);
+    assert_eq!(read_checkout_marker(&path).unwrap().user_name, "Alice");
+    let r = write_checkout_marker(&path, "Alice", CheckoutAction::CheckIn).unwrap();
+    assert!(r.ok);
+    assert!(read_checkout_marker(&path).is_none());
+    assert_eq!(read_entry(&path, "magnolia-lock.json").unwrap().len(), LOCK_SLOT_LEN);
+    #[cfg(unix)]
+    let ino = inode(&path);
+    write_checkout_marker(&path, "Alice", CheckoutAction::CheckOut { steal: false }).unwrap();
+    #[cfg(unix)]
+    assert_eq!(inode(&path), ino);
+    assert_eq!(read_checkout_marker(&path).unwrap().project_id, "old-id");
+    all_entries_intact(&path);
+}
+
+#[test]
+fn a_name_too_long_for_the_slot_still_checks_out() {
+    let d = temp();
+    let path = p(&d, "long.qdpx");
+    make_zip(&path, &[("project.qde", QDE)]);
+    write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, "")).unwrap();
+    let name = "N".repeat(600);
+    let r = write_checkout_marker(&path, &name, CheckoutAction::CheckOut { steal: false }).unwrap();
+    assert!(r.ok);
+    assert_eq!(read_checkout_marker(&path).unwrap().user_name, name);
+    all_entries_intact(&path);
 }
 
 #[test]
@@ -343,6 +447,20 @@ fn refuses_to_wipe_sources_with_an_empty_payload() {
     let r = write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, ""));
     assert!(matches!(r, Err(WriteError::Guard(_))));
     assert_eq!(read_entry(&path, "project.qde").unwrap(), xml);
+}
+
+#[test]
+fn saves_a_project_the_user_emptied() {
+    let d = temp();
+    let path = p(&d, "emptied.qdpx");
+    let xml = br#"<Project name="T"><Sources><TextSource guid="A" name="a"/></Sources></Project>"#;
+    // Big enough for the all-empty guard to apply as well.
+    let padding = vec![b' '; 4096];
+    make_zip(&path, &[("project.qde", xml), ("padding.txt", &padding)]);
+    let allowed = WriteOptions { allow_empty: true, ..opts(None, "") };
+    write_qdpx(&path, &mut empty_project(), &Map::new(), &allowed).unwrap();
+    let qde = String::from_utf8(read_entry(&path, "Test.qde").unwrap()).unwrap();
+    assert!(!qde.contains("TextSource"), "{qde}");
 }
 
 // ── Writer + overlay binaries ──
@@ -428,6 +546,35 @@ fn successful_save_frees_the_overlay_buffer() {
     assert!(store.overlay_bytes(&handle).is_none());
     // …and the handle now resolves from the archive.
     assert_eq!(store.resolve(&handle).unwrap().as_slice(), BYTES);
+}
+
+#[test]
+fn media_is_located_for_range_reads_wherever_it_is() {
+    let d = temp();
+    let path = p(&d, "stream.qdpx");
+    make_zip(&path, &[("project.qde", QDE)]);
+    let store = BinaryStore::new();
+    store.set_active_project_path(Some(path.to_str().unwrap()));
+    let handle = store.put_overlay(BYTES.to_vec(), "mp4");
+    // A fresh import: in memory.
+    let fresh = store.locate(&handle, false).unwrap();
+    assert!(matches!(fresh, MediaSource::Memory(_)));
+    assert_eq!(fresh.read(4, 10).unwrap(), &BYTES[4..10]);
+    write_qdpx(
+        &path,
+        &mut project_with_video(&handle),
+        &contents_for(GUID),
+        &opts(Some(&store), ""),
+    )
+    .unwrap();
+    // Saved: video is stored uncompressed, so it's read in place.
+    let saved = store.locate(&handle, false).unwrap();
+    assert!(matches!(saved, MediaSource::File { .. }));
+    assert_eq!(saved.len(), BYTES.len() as u64);
+    assert_eq!(saved.read(0, 3).unwrap(), &BYTES[..3]);
+    assert_eq!(saved.read(10, 1000).unwrap(), &BYTES[10..]);
+    let archived = store.locate(&archive_handle(GUID, "mp4"), false).unwrap();
+    assert_eq!(archived.read(0, 1000).unwrap(), BYTES);
 }
 
 // ── Binary store ──
@@ -686,4 +833,194 @@ fn region_codings_survive_a_missing_pdf_or_image() {
         assert_eq!(r["pdfRegion"]["width"].as_f64(), Some(100.0));
         assert_eq!(r["codings"][0]["codeGuid"], CODE);
     }
+}
+
+#[test]
+fn compressed_media_is_unpacked_to_disk_once_for_range_reads() {
+    let d = temp();
+    let store = BinaryStore::new();
+    store.set_active_project_path(Some(&audio_qdpx(&d, "deflated.qdpx", AUDIO_GUID)));
+    let handle = archive_handle(AUDIO_GUID, "m4a");
+    let first = store.locate(&handle, false).unwrap();
+    let MediaSource::Spilled { file: a, .. } = &first else { panic!("expected a temporary file") };
+    assert_eq!(first.read(2, 6).unwrap(), &AUDIO[2..6]);
+    let Some(MediaSource::Spilled { file: b, .. }) = store.locate(&handle, false) else {
+        panic!("expected a temporary file");
+    };
+    assert!(std::sync::Arc::ptr_eq(a, &b));
+}
+
+/// Bytes big enough to be kept in a temporary file rather than memory.
+fn big() -> Vec<u8> {
+    (0..17 << 20).map(|i: u32| (i % 251) as u8).collect()
+}
+
+#[test]
+fn large_imports_wait_on_disk_and_are_saved_from_there() {
+    let d = temp();
+    let path = p(&d, "big.qdpx");
+    make_zip(&path, &[("project.qde", QDE)]);
+    let store = BinaryStore::new();
+    store.set_active_project_path(Some(path.to_str().unwrap()));
+    let bytes = big();
+    let handle = store.put_overlay(bytes.clone(), "mp4");
+    let source = store.overlay_source(&handle).unwrap();
+    let MediaSource::Spilled { file, .. } = &source else { panic!("expected a temporary file") };
+    let tmp = file.path().to_path_buf();
+    drop(source);
+    assert!(tmp.exists());
+    write_qdpx(
+        &path,
+        &mut project_with_video(&handle),
+        &contents_for(GUID),
+        &opts(Some(&store), ""),
+    )
+    .unwrap();
+    assert_eq!(read_entry(&path, &format!("sources/{GUID}.mp4")).unwrap(), bytes);
+    // Embedded, so the temporary file has gone.
+    assert!(!tmp.exists());
+    assert!(store.overlay_source(&handle).is_none());
+}
+
+#[test]
+fn large_files_are_imported_without_loading_them() {
+    let d = temp();
+    let original = p(&d, "recording.mov");
+    let bytes = big();
+    std::fs::write(&original, &bytes).unwrap();
+    let store = BinaryStore::new();
+    let handle = store.put_overlay_file(&original, "mov").unwrap();
+    // The original can go: the import is a copy of it.
+    std::fs::remove_file(&original).unwrap();
+    let source = store.locate(&handle, false).unwrap();
+    assert!(matches!(source, MediaSource::Spilled { .. }));
+    assert_eq!(source.len(), bytes.len() as u64);
+    assert_eq!(source.read(1000, 1010).unwrap(), &bytes[1000..1010]);
+    // Small files are simply kept in memory.
+    let small = p(&d, "clip.m4a");
+    std::fs::write(&small, AUDIO).unwrap();
+    let h = store.put_overlay_file(&small, "m4a").unwrap();
+    assert!(matches!(store.locate(&h, false), Some(MediaSource::Memory(_))));
+}
+
+#[test]
+fn switching_projects_drops_waiting_imports_and_their_files() {
+    let d = temp();
+    let store = BinaryStore::new();
+    store.set_active_project_path(Some(&audio_qdpx(&d, "one.qdpx", AUDIO_GUID)));
+    let handle = store.put_overlay(big(), "mov");
+    let Some(MediaSource::Spilled { file, .. }) = store.overlay_source(&handle) else {
+        panic!("expected a temporary file");
+    };
+    let tmp = file.path().to_path_buf();
+    drop(file);
+    store.set_active_project_path(Some(&audio_qdpx(&d, "two.qdpx", AUDIO_GUID)));
+    assert!(!tmp.exists());
+}
+
+#[test]
+fn save_errors_are_put_in_plain_words() {
+    use std::io::{Error, ErrorKind};
+    assert!(save_error_text(&Error::from(ErrorKind::PermissionDenied)).contains("isn’t allowed to change"));
+    assert!(save_error_text(&Error::from(ErrorKind::StorageFull)).contains("enough free space"));
+    assert!(save_error_text(&Error::from(ErrorKind::NotFound)).contains("folder can’t be found"));
+    // Anything less common keeps the system's own message.
+    assert_eq!(save_error_text(&Error::other("zip trouble")), "zip trouble");
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_into_a_read_only_folder_says_so_plainly() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp();
+    let dir = d.path().join("locked");
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("p.qdpx");
+    make_zip(&path, &[("project.qde", QDE)]);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, ""));
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    match result {
+        Err(WriteError::Io(m)) => assert!(m.contains("isn’t allowed to change"), "{m}"),
+        other => panic!("expected an I/O error, got {other:?}"),
+    }
+}
+
+// ── Format ──
+
+#[test]
+fn every_save_records_its_format() {
+    let d = temp();
+    let path = p(&d, "fmt.qdpx");
+    make_zip(&path, &[("project.qde", QDE)]);
+    write_qdpx(&path, &mut empty_project(), &Map::new(), &opts(None, "")).unwrap();
+    let entry = json_entry(&path, "magnolia-format.json").unwrap();
+    assert_eq!(entry["format"], magnolia_core::qdpx::format::FORMAT);
+    assert_eq!(entry["savedBy"], format!("Magnolia {APP_VERSION}"));
+    assert!(read_qdpx(&path, None).unwrap().get("newerFormat").is_none());
+}
+
+#[test]
+fn a_project_from_a_newer_format_opens_but_isnt_saved_over_or_copied() {
+    let d = temp();
+    let path = p(&d, "newer.qdpx");
+    let newer = json!({ "format": magnolia_core::qdpx::format::FORMAT + 1, "savedBy": "Magnolia 9.0.0" }).to_string();
+    let qde = br#"<Project xmlns="urn:QDA-XML:project:1.0" name="Newer"><Sources><TextSource guid="40000000-0000-0000-0000-000000000001" name="A.txt" plainTextPath="internal://40000000-0000-0000-0000-000000000001.txt"/></Sources></Project>"#;
+    make_zip(
+        &path,
+        &[
+            ("project.qde", &qde[..]),
+            ("sources/40000000-0000-0000-0000-000000000001.txt", b"Text."),
+            ("magnolia-format.json", newer.as_bytes()),
+        ],
+    );
+    let before = std::fs::read(&path).unwrap();
+    let mut project = read_qdpx(&path, None).unwrap();
+    assert_eq!(project["newerFormat"]["savedBy"], "Magnolia 9.0.0");
+    let contents = match project.as_object_mut().unwrap().remove("sourceContents") {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    // Saving over it is refused, and the file is untouched.
+    match write_qdpx(&path, &mut project.clone(), &contents, &opts(None, "")) {
+        Err(WriteError::Guard(m)) => assert!(m.contains("Magnolia 9.0.0"), "{m}"),
+        other => panic!("saved over a newer project: {:?}", other.err().map(|e| e.to_string())),
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // So is copying it elsewhere (Save As, Create a Copy).
+    let copy = p(&d, "copy.qdpx");
+    let mut o = opts(None, "");
+    o.carry_forward_from = Some(&path);
+    assert!(matches!(write_qdpx(&copy, &mut project, &contents, &o), Err(WriteError::Guard(_))));
+    assert!(!copy.exists());
+}
+
+// ── AI Assistance ──
+
+#[test]
+fn ai_assistance_is_kept_with_the_project() {
+    let dir = temp();
+    let path = p(&dir, "ai.qdpx");
+    let ai = json!({
+        "appsAllowed": true,
+        "sessions": [{ "id": "app:1", "app": "Claude Desktop", "items": [{ "id": "i1", "content": "D1 | Interview", "activity": { "key": "ai.activity.listDocuments" } }], "refs": { "documents": {}, "codes": {}, "passages": {}, "newCodes": {} } }],
+        "proposals": [{ "id": "p1", "chatId": "c1", "status": "pending", "change": { "type": "newCode", "ref": "N1", "name": "Cost" } }],
+        "createdCodes": {}
+    });
+    let mut project = empty_project();
+    project["ai"] = ai.clone();
+    write_qdpx(&path, &mut project, &Map::new(), &opts(None, "")).unwrap();
+    assert_eq!(json_entry(&path, "magnolia-ai.json"), Some(ai.clone()));
+    assert_eq!(read_qdpx(&path, None).unwrap()["ai"], ai);
+}
+
+#[test]
+fn a_project_without_ai_assistance_has_no_ai_file() {
+    let dir = temp();
+    let path = p(&dir, "plain.qdpx");
+    let mut project = empty_project();
+    project["ai"] = json!({ "sessions": [], "proposals": [], "createdCodes": {} });
+    write_qdpx(&path, &mut project, &Map::new(), &opts(None, "")).unwrap();
+    assert_eq!(read_entry(&path, "magnolia-ai.json"), None);
+    assert!(read_qdpx(&path, None).unwrap().get("ai").is_none());
 }

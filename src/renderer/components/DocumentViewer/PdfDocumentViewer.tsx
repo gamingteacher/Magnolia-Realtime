@@ -3,7 +3,7 @@
  * Renders PDF pages via pdfjs-dist with text selection, coding highlights,
  * context menu, drag-drop, and hotkey coding.
  */
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useId } from 'react'
 import { useDocumentStore } from '../../stores/document-store'
 import { useCodeStore } from '../../stores/code-store'
 import { useMemoStore } from '../../stores/memo-store'
@@ -11,7 +11,6 @@ import { useQuoteStore } from '../../stores/quote-store'
 import { PdfPageRenderer } from './PdfPageRenderer'
 import { RichMarginColumn } from './RichMarginColumn'
 import { Icon, QUOTE_ICON, MEMO_POINT_ICON, MEMO_RANGED_ICON, faCrosshairs, faICursor } from '../Icon'
-import { ViewerZoomToolbar } from './ViewerZoomToolbar'
 import { DocumentToolbarPortal } from './DocumentToolbar'
 import type { CodingRightClickContext } from './CodedTextView'
 import type { Code, Memo, MemoEditInitData, TextSource, PdfRegionSelection } from '../../models/types'
@@ -25,21 +24,38 @@ import { ApplyCodeMenuList } from './ApplyCodeMenuList'
 import { roundRegionToWholePixels } from '../../utils/region-rounding'
 import { useTranslation } from 'react-i18next'
 import { digitKey } from '../../utils/keys'
-
-function flattenCodes(codes: Code[], depth = 0): { code: Code; depth: number }[] {
-  const result: { code: Code; depth: number }[] = []
-  for (const code of codes) {
-    result.push({ code, depth })
-    result.push(...flattenCodes(code.children, depth + 1))
-  }
-  return result
-}
+import { loadPdfjs, pdfParams } from '../../utils/pdfjs'
+import { flattenCodesWithDepth } from '../../utils/code-tree'
+import { draggedCodeGuids } from '../../utils/code-drag'
+import { drawnText } from '../../utils/pdf-text-map'
+import { moveCaret, type Caret } from '../../utils/text-caret'
+import { areaKey, describeArea, revealArea } from '../../utils/area-keys'
 
 function buildCodeMap(codes: Code[]): Map<string, Code> {
   const m = new Map<string, Code>()
   const walk = (list: Code[]) => { for (const c of list) { m.set(c.guid, c); walk(c.children) } }
   walk(codes)
   return m
+}
+
+/** The DOM point of drawn position `cp` in the pages' text layers (none
+ *  if no page holds it). The reverse of resolveCp. */
+function drawnPoint(container: HTMLElement, cp: number): { node: Node; offset: number } | null {
+  for (const span of container.querySelectorAll<HTMLElement>('[data-cpoffset]')) {
+    const start = parseInt(span.dataset.cpoffset!, 10)
+    const chars = [...(span.textContent || '')]
+    if (cp >= start && cp <= start + chars.length) {
+      const node = span.firstChild ?? span
+      return { node, offset: chars.slice(0, cp - start).join('').length }
+    }
+  }
+  return null
+}
+
+/** Read by screen readers, not shown. */
+const VISUALLY_HIDDEN: React.CSSProperties = {
+  position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden',
+  clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0
 }
 
 /** Resolve a DOM position to a codepoint via data-cpoffset */
@@ -106,13 +122,56 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
   const removeMemo = useMemoStore((s) => s.removeMemo)
   const contentMemos = useMemoStore((s) => s.getContentMemosForSource(source.guid))
   const sourceQuotes = useQuoteStore((s) => s.getQuotesForSource(source.guid))
-  const quoteRanges = useMemo(() =>
-    sourceQuotes.map((q) => ({ guid: q.guid, startCp: q.startPosition, endCp: q.endPosition, pdfRegion: q.pdfRegion })),
-    [sourceQuotes]
+  // The PDF's text (`content`, where its passages are) and the text pdf.js
+  // draws can differ (utils/pdf-text-map.ts): this viewer works in drawn
+  // positions, and converts to and from the PDF's text at its edges.
+  const pdfPageOffsetsOfText: number[] | undefined = source.formatData?.pdfPageOffsets
+  const { map: textMap, pageOffsets } = useMemo(
+    () => drawnText(source.guid, pdfPageOffsetsOfText || []),
+    [source.guid, pdfPageOffsetsOfText]
   )
+  const viewSelections = useMemo(
+    () => source.selections.map((sel) => (sel.pdfRegion ? sel : {
+      ...sel,
+      startPosition: textMap.toView(sel.startPosition, 'start'),
+      endPosition: textMap.toView(sel.endPosition, 'end')
+    })),
+    [source.selections, textMap]
+  )
+  const viewMemos = useMemo(
+    () => contentMemos.map((m) => (m.pdfRegion || m.startPosition === undefined || m.endPosition === undefined ? m : {
+      ...m,
+      startPosition: textMap.toView(m.startPosition, 'start'),
+      endPosition: textMap.toView(m.endPosition, 'end')
+    })),
+    [contentMemos, textMap]
+  )
+  const quoteRanges = useMemo(() =>
+    sourceQuotes.map((q) => ({
+      guid: q.guid,
+      startCp: q.pdfRegion ? q.startPosition : textMap.toView(q.startPosition, 'start'),
+      endCp: q.pdfRegion ? q.endPosition : textMap.toView(q.endPosition, 'end'),
+      pdfRegion: q.pdfRegion
+    })),
+    [sourceQuotes, textMap]
+  )
+  /** A drawn span as positions in the PDF's text. */
+  const toText = useCallback(
+    (startCp: number, endCp: number) => ({ start: textMap.toDoc(startCp, 'start'), end: textMap.toDoc(endCp, 'end') }),
+    [textMap]
+  )
+  /** The PDF's text a drawn span covers. */
+  const textOf = useCallback((startCp: number, endCp: number) => {
+    const { start, end } = toText(startCp, endCp)
+    return [...content].slice(start, end).join('')
+  }, [content, toText])
 
   const [pdfDocument, setPdfDocument] = useState<any>(null)
   const [pendingSelection, setPendingSelection] = useState<{ startCp: number; endCp: number; selectedText: string } | null>(null)
+  // The keyboard's caret, in the PDF's text (see handleCaretKey below).
+  const [pdfCaret, setPdfCaretState] = useState<Caret | null>(null)
+  const pdfCaretRef = useRef<Caret | null>(null)
+  const setPdfCaret = useCallback((c: Caret | null) => { pdfCaretRef.current = c; setPdfCaretState(c) }, [])
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; context: CodingRightClickContext } | null>(null)
   const [menuHighlight, setMenuHighlight] = useState<{ startCp: number; endCp: number } | null>(null)
   const [hoveredRange, setHoveredRange] = useState<{ startCp: number; endCp: number } | null>(null)
@@ -144,11 +203,12 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
         pdfRegion: pendingBoxSelection.pdfRegion
       })
     } else if (pendingSelection) {
-      setGlobalPendingSelection({ kind: 'text', sourceGuid: source.guid, ...pendingSelection })
+      const { start, end } = toText(pendingSelection.startCp, pendingSelection.endCp)
+      setGlobalPendingSelection({ kind: 'text', sourceGuid: source.guid, ...pendingSelection, startCp: start, endCp: end })
     } else {
       setGlobalPendingSelection(null)
     }
-  }, [active, pendingSelection, pendingBoxSelection, source.guid, setGlobalPendingSelection])
+  }, [active, pendingSelection, pendingBoxSelection, source.guid, setGlobalPendingSelection, toText])
   // A half of a split view that stops being active drops its selection, so
   // the New Code dialog can never code a stale selection in the other half.
   const wasActiveRef = useRef(active)
@@ -210,12 +270,12 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
     } else if (scrollTarget.startCp < scrollTarget.endCp) {
       // Text quote — mirror the plain-text viewer: scroll to the range
       // and natively select it via lockedRange. No yellow overlay.
-      const r = { startCp: scrollTarget.startCp, endCp: scrollTarget.endCp }
+      const r = { startCp: textMap.toView(scrollTarget.startCp, 'start'), endCp: textMap.toView(scrollTarget.endCp, 'end') }
       setLockedRange(r)
       setPendingTextScroll(r)
     }
     clearScrollTarget()
-  }, [scrollTarget, clearScrollTarget, active])
+  }, [scrollTarget, clearScrollTarget, active, textMap])
 
   // Perform the deferred region scroll once the target page's DOM exists.
   // allPagesRendered is the cheap way to know the layout has settled.
@@ -263,7 +323,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
   })
 
   const codeMap = useMemo(() => buildCodeMap(codes), [codes])
-  const flatCodes = useMemo(() => flattenCodes(codes), [codes])
+  const flatCodes = useMemo(() => flattenCodesWithDepth(codes), [codes])
   const hotkeyMap = useMemo(() => {
     const map = new Map<number, Code>()
     for (const { code } of flatCodes) {
@@ -272,50 +332,34 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
     return map
   }, [flatCodes])
 
-  const pageOffsets: number[] = source.formatData?.pdfPageOffsets || []
   const numPages = pdfDocument ? pdfDocument.numPages : 0
-
-  // Extract each page's text from the full content using pageOffsets
-  const contentCps = useMemo(() => [...content], [content])
-  const getPageText = useCallback((pageIdx: number): string => {
-    const start = pageOffsets[pageIdx] || 0
-    const end = pageIdx + 1 < pageOffsets.length ? pageOffsets[pageIdx + 1] - 1 : contentCps.length // -1 for page separator \n
-    return contentCps.slice(start, end).join('')
-  }, [pageOffsets, contentCps])
 
   // Load PDF document. Two supported sources:
   //   1. formatData.pdfFilePath — temp-file path, bytes fetched via IPC
   //      (fast; no base64 decode, no huge IPC payload).
   //   2. formatData.pdfBase64 — legacy path for PDFs already in memory.
+  // The PDF is reloaded only when where its bytes come from changes, not
+  // when other formatData (page sizes, say) is filled in.
+  const pdfFilePath: string | undefined = source.formatData?.pdfFilePath
+  const pdfBase64: string | undefined = source.formatData?.pdfBase64
   useEffect(() => {
-    const fd = source.formatData
-    if (!fd?.pdfFilePath && !fd?.pdfBase64) return
+    if (!pdfFilePath && !pdfBase64) return
     let cancelled = false
 
     const loadPdf = async () => {
-      const pdfjsLib = await import('pdfjs-dist')
-      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url).href
-      // Point pdfjs at its bundled font/cmap directories so it doesn't warn
-      // about missing standard fonts or fall back to CoreText system fonts.
-      const standardFontDataUrl = new URL('pdfjs-dist/standard_fonts/', import.meta.url).href
-      const cMapUrl = new URL('pdfjs-dist/cmaps/', import.meta.url).href
+      const pdfjsLib = await loadPdfjs()
 
       let bytes: Uint8Array
-      if (fd.pdfFilePath) {
-        bytes = await window.api.readPdfFile(fd.pdfFilePath)
+      if (pdfFilePath) {
+        bytes = await window.api.readPdfFile(pdfFilePath)
       } else {
-        const binary = atob(fd.pdfBase64)
+        const binary = atob(pdfBase64!)
         bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
       }
       if (cancelled) return
 
-      const doc = await pdfjsLib.getDocument({
-        data: bytes,
-        standardFontDataUrl,
-        cMapUrl,
-        cMapPacked: true
-      }).promise
+      const doc = await pdfjsLib.getDocument(pdfParams(bytes)).promise
       if (!cancelled) {
         pagesRenderedCount.current = 0
         setAllPagesRendered(false)
@@ -325,12 +369,13 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
 
     loadPdf().catch(console.error)
     return () => { cancelled = true }
-  }, [source.formatData?.pdfBase64, source.formatData?.pdfFilePath])
+  }, [pdfBase64, pdfFilePath])
 
   const applyCodingToRange = useCallback(
-    (codeGuid: string, startCp: number, endCp: number, text: string) => {
+    (codeGuid: string, drawnStart: number, drawnEnd: number, text: string) => {
+      const { start: startCp, end: endCp } = toText(drawnStart, drawnEnd)
       const existingSel = source.selections.find(
-        (s) => s.startPosition === startCp && s.endPosition === endCp
+        (s) => !s.pdfRegion && s.startPosition === startCp && s.endPosition === endCp
       )
       if (existingSel) {
         if (!existingSel.codings.some((c) => c.codeGuid === codeGuid)) {
@@ -342,7 +387,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
         addCodingToSelection(source.guid, selGuid, codeGuid)
       }
     },
-    [source, addSelection, addCodingToSelection]
+    [source, addSelection, addCodingToSelection, toText]
   )
 
   /** Convert a client mouse position into PDF user-space coords on a page. */
@@ -383,7 +428,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
       }
       setPendingBoxSelection(null)
     },
-    [source, addSelection, addCodingToSelection]
+    [source.selections, source.guid, addCodingToSelection, t, addSelection]
   )
 
   const handleMouseUp = useCallback(() => {
@@ -397,9 +442,104 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
 
     const lo = Math.min(startCp, endCp)
     const hi = Math.max(startCp, endCp)
-    const selectedText = [...content].slice(lo, hi).join('')
-    setPendingSelection({ startCp: lo, endCp: hi, selectedText })
-  }, [content])
+    setPendingSelection({ startCp: lo, endCp: hi, selectedText: textOf(lo, hi) })
+    // The keyboard carries on from a mouse selection.
+    const { start, end } = toText(lo, hi)
+    setPdfCaret({ anchor: start, focus: end })
+  }, [textOf, toText, setPdfCaret])
+
+  // ── The keyboard's caret (as in a text document: utils/text-caret.ts) ──
+  // It moves through the PDF's text; its selection is drawn on the page
+  // (through textMap) as a real selection, which codes, menus and paste
+  // act on as they do on a mouse selection.
+  const docCps = useMemo(() => [...content], [content])
+  const docLineStarts = useMemo(() => {
+    const starts = [0]
+    docCps.forEach((c, i) => { if (c === '\n') starts.push(i + 1) })
+    return starts
+  }, [docCps])
+  const [caretBox, setCaretBox] = useState<{ left: number; top: number; height: number } | null>(null)
+  const [caretFocused, setCaretFocused] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const hintId = useId()
+  const handleCaretKey = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return
+    if (selectionMode === 'box') {
+      // Drawing an area (utils/area-keys.ts).
+      const next = areaKey(e, e.currentTarget, pendingBoxSelection?.pdfRegion ?? null)
+      if (!next) return
+      e.preventDefault()
+      setPendingBoxSelection({ pdfRegion: next })
+      const container = e.currentTarget
+      requestAnimationFrame(() => revealArea(next, container))
+      setAnnouncement(describeArea(next, container, t))
+      return
+    }
+    const current = pdfCaretRef.current ?? { anchor: 0, focus: 0 }
+    const wasSelection = current.anchor !== current.focus
+    let next: Caret
+    let said = ''
+    if (e.key === 'Escape' && wasSelection) {
+      next = { anchor: current.focus, focus: current.focus }
+    } else if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+      next = { anchor: 0, focus: docCps.length }
+    } else {
+      const moved = moveCaret(current, e, docCps, docLineStarts, getComputedStyle(e.currentTarget).direction === 'rtl')
+      if (!moved) return
+      next = moved.caret
+      said = moved.passed
+    }
+    e.preventDefault()
+    setPdfCaret(next)
+    const start = Math.min(next.anchor, next.focus)
+    const end = Math.max(next.anchor, next.focus)
+    if (start !== end) {
+      const vs = textMap.toView(start, 'start')
+      const ve = textMap.toView(end, 'end')
+      setPendingSelection({ startCp: vs, endCp: ve, selectedText: docCps.slice(start, end).join('') })
+      if (e.shiftKey || e.key.toLowerCase() === 'a') {
+        const chosen = docCps.slice(start, end).join('')
+        said = t('viewer.selectedText', { text: chosen.length > 300 ? chosen.slice(0, 300) + '…' : chosen })
+      }
+    } else if (wasSelection) {
+      setPendingSelection(null)
+    }
+    setAnnouncement(said)
+  }, [selectionMode, pendingBoxSelection, docCps, docLineStarts, textMap, t, setPdfCaret])
+
+  // Draw the caret's selection on the page, or the caret itself.
+  useLayoutEffect(() => {
+    const sc = scrollContainerRef.current
+    if (!sc || !pdfCaret || !caretFocused) { setCaretBox(null); return }
+    const start = Math.min(pdfCaret.anchor, pdfCaret.focus)
+    const end = Math.max(pdfCaret.anchor, pdfCaret.focus)
+    const a = drawnPoint(sc, textMap.toView(start, 'start'))
+    const b = start === end ? a : drawnPoint(sc, textMap.toView(end, 'end'))
+    if (!a || !b) { setCaretBox(null); return }
+    const focusPoint = pdfCaret.focus === start ? a : b
+    const holder = focusPoint.node.nodeType === Node.TEXT_NODE ? focusPoint.node.parentElement : (focusPoint.node as HTMLElement)
+    holder?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const sel = window.getSelection()
+    if (start === end) {
+      sel?.removeAllRanges()
+      const r = document.createRange()
+      r.setStart(a.node, Math.min(a.offset, (a.node.textContent || '').length))
+      r.collapse(true)
+      const rect = r.getClientRects()[0] ?? holder?.getBoundingClientRect()
+      if (!rect) { setCaretBox(null); return }
+      const box = sc.getBoundingClientRect()
+      setCaretBox({ left: rect.left - box.left + sc.scrollLeft, top: rect.top - box.top + sc.scrollTop, height: rect.height || 14 })
+      return
+    }
+    setCaretBox(null)
+    try {
+      const r = document.createRange()
+      r.setStart(a.node, a.offset)
+      r.setEnd(b.node, b.offset)
+      sel?.removeAllRanges()
+      sel?.addRange(r)
+    } catch { /* a point no page holds yet */ }
+  }, [pdfCaret, caretFocused, textMap, allPagesRendered])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     const sel = window.getSelection()
@@ -411,7 +551,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
       if (s !== null && en !== null && s !== en) {
         const lo = Math.min(s, en)
         const hi = Math.max(s, en)
-        ps = { startCp: lo, endCp: hi, selectedText: [...content].slice(lo, hi).join('') }
+        ps = { startCp: lo, endCp: hi, selectedText: textOf(lo, hi) }
       }
     }
     if (!ps && pendingSelection) ps = pendingSelection
@@ -439,7 +579,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
     }
     const existingCodings: CodingRightClickContext['existingCodings'] = []
     if (clickCp !== null) {
-      for (const sel2 of source.selections) {
+      for (const sel2 of viewSelections) {
         if (sel2.pdfRegion) continue // handled by box hit-test below
         if (clickCp >= sel2.startPosition && clickCp < sel2.endPosition) {
           for (const coding of sel2.codings) {
@@ -488,7 +628,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
 
     const overlappingMemos: CodingRightClickContext['overlappingMemos'] = []
     if (clickCp !== null) {
-      for (const m of contentMemos || []) {
+      for (const m of viewMemos) {
         if (m.pdfRegion) continue // handled below
         if (m.startPosition !== undefined && m.endPosition !== undefined && clickCp >= m.startPosition && clickCp < m.endPosition) {
           overlappingMemos.push({ guid: m.guid, title: m.title, startCp: m.startPosition, endCp: m.endPosition })
@@ -517,7 +657,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
     if (ps || existingCodings.length > 0 || overlappingMemos.length > 0 || source) {
       setContextMenu({ x: e.clientX, y: e.clientY, context: { existingCodings, pendingSelection: ps, codepointOffset: clickCp ?? undefined, pdfPoint, overlappingMemos } })
     }
-  }, [content, pendingSelection, pendingBoxSelection, source, contentMemos, clientToPdfCoords, findPageEl])
+  }, [pendingSelection, pendingBoxSelection, findPageEl, source, viewSelections, viewMemos, textOf, t, clientToPdfCoords, contentMemos])
 
   const handleApplyCode = useCallback((codeGuid: string) => {
     if (!contextMenu?.context.pendingSelection) return
@@ -537,12 +677,13 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
     setContextMenu(null); setMenuHighlight(null)
   }, [source, removeCoding, removeSelection])
 
-  const handleCreateMemo = useCallback((startCp: number, endCp: number, pdfRegion?: PdfRegionSelection) => {
-    const guid = addMemo('content', '', { sourceGuid: source.guid, startPosition: startCp, endPosition: endCp, pdfRegion })
+  const handleCreateMemo = useCallback((drawnStart: number, drawnEnd: number, pdfRegion?: PdfRegionSelection) => {
+    const { start, end } = pdfRegion ? { start: drawnStart, end: drawnEnd } : toText(drawnStart, drawnEnd)
+    const guid = addMemo('content', '', { sourceGuid: source.guid, startPosition: start, endPosition: end, pdfRegion })
     const memo = useMemoStore.getState().findMemo(guid)
     if (memo) window.api.openMemoEditWindow({ memo, theme: document.documentElement.getAttribute('data-theme') || '' } as MemoEditInitData)
     setContextMenu(null)
-  }, [source.guid, addMemo])
+  }, [source.guid, addMemo, toText])
 
   // Drag-drop coding. Priority order:
   //   1. Pending TEXT selection — user explicitly selected text before drag.
@@ -568,7 +709,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
       const e = resolveCp(range.endContainer, range.endOffset)
       if (s !== null && e !== null && s !== e) {
         const lo = Math.min(s, e); const hi = Math.max(s, e)
-        for (const cg of codeGuids) applyCodingToRange(cg, lo, hi, [...content].slice(lo, hi).join(''))
+        for (const cg of codeGuids) applyCodingToRange(cg, lo, hi, textOf(lo, hi))
         return
       }
     }
@@ -611,7 +752,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
         }
       }
     }
-  }, [pendingSelection, pendingBoxSelection, applyCodingToRange, applyCodingToRegion, content, source, addCodingToSelection, clientToPdfCoords, contentMemos])
+  }, [pendingSelection, pendingBoxSelection, applyCodingToRange, applyCodingToRegion, textOf, source, addCodingToSelection, clientToPdfCoords, contentMemos])
 
   // Cmd/Ctrl + wheel zoom. Native addEventListener with passive:false so
   // preventDefault() actually stops the page-level scroll. Mirrors
@@ -720,6 +861,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
               onClick={() => { setSelectionMode('text'); setPendingBoxSelection(null); setBoxDrag(null) }}
               title={t('viewer.textSelection')}
               className={selectionMode === 'text' ? 'active' : ''}
+              aria-pressed={selectionMode === 'text'}
             >
               <Icon icon={faICursor} />
             </button>
@@ -727,6 +869,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
               onClick={() => { setSelectionMode('box'); setPendingSelection(null) }}
               title={t('viewer.boxSelection')}
               className={selectionMode === 'box' ? 'active' : ''}
+              aria-pressed={selectionMode === 'box'}
             >
               <Icon icon={faCrosshairs} />
             </button>
@@ -737,6 +880,12 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
         ref={scrollContainerRef}
         className="pdf-scroll-area"
         onScroll={rememberScroll}
+        // The PDF's text takes the focus, for its keyboard caret.
+        tabIndex={0}
+        aria-describedby={hintId}
+        onKeyDown={handleCaretKey}
+        onFocus={(e) => { if (e.target === e.currentTarget) setCaretFocused(true) }}
+        onBlur={(e) => { if (e.target === e.currentTarget) setCaretFocused(false) }}
         style={{
           flex: 1, overflowY: 'auto', overflowX: 'auto',
           background: 'var(--bg-panel)', padding: '16px', position: 'relative',
@@ -803,12 +952,21 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
         }}
         onDrop={(e) => {
           e.preventDefault()
-          const multiData = e.dataTransfer.getData('application/x-magnolia-codes')
-          if (multiData) { try { handleDrop(JSON.parse(multiData).map((c: any) => c.guid), e.clientX, e.clientY) } catch {} return }
-          const data = e.dataTransfer.getData('application/x-magnolia-code')
-          if (data) { try { handleDrop([JSON.parse(data).guid], e.clientX, e.clientY) } catch {} }
+          const guids = draggedCodeGuids(e)
+          if (guids.length > 0) handleDrop(guids, e.clientX, e.clientY)
         }}
       >
+        {/* What the keyboard does here, what it just did, and where its
+            caret is (not part of the text). */}
+        <span id={hintId} style={VISUALLY_HIDDEN}>{t(selectionMode === 'box' ? 'viewer.areaKeysHint' : 'viewer.keyboardHint')}</span>
+        <span aria-live="polite" style={VISUALLY_HIDDEN}>{announcement}</span>
+        {caretBox && (
+          <div
+            aria-hidden="true"
+            className="text-caret"
+            style={{ position: 'absolute', left: caretBox.left, top: caretBox.top, height: caretBox.height, width: 2, background: 'var(--text-primary)', pointerEvents: 'none', zIndex: 5 }}
+          />
+        )}
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           {/* PDF pages — takes available space */}
           <div ref={pagesContentRef} style={{ flexShrink: 0 }}>
@@ -821,12 +979,10 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
                 pdfDocument={pdfDocument}
                 pageNumber={i + 1}
                 pageTextOffset={pageOffsets[i] || 0}
-                pageText={getPageText(i)}
                 scale={zoom}
-                selections={source.selections}
+                selections={viewSelections}
                 codeMap={codeMap}
-                contentMemos={contentMemos}
-                quotes={quoteRanges}
+                contentMemos={viewMemos}
                 externalHighlightRange={menuHighlight}
                 pulseRegion={pulseRegion}
                 hoverHighlightRange={lockedRange || hoveredRange}
@@ -862,9 +1018,9 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
             <RichMarginColumn
           contentRef={pagesContentRef}
           containerRef={pagesContentRef}
-          selections={source.selections}
+          selections={viewSelections}
           codes={codes}
-          contentMemos={contentMemos}
+          contentMemos={viewMemos}
           quotes={quoteRanges}
           rendered={allPagesRendered}
           alignRight
@@ -954,7 +1110,8 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
               <div className="context-menu-separator" />
               <div className="context-menu-item" onClick={() => {
                 const ps = contextMenu.context.pendingSelection!
-                useQuoteStore.getState().addQuote(source.guid, source.name, ps.startCp, ps.endCp, ps.selectedText, ps.pdfRegion)
+                const q = ps.pdfRegion ? { start: ps.startCp, end: ps.endCp } : toText(ps.startCp, ps.endCp)
+                useQuoteStore.getState().addQuote(source.guid, source.name, q.start, q.end, ps.selectedText, ps.pdfRegion)
                 setPendingBoxSelection(null)
                 setContextMenu(null)
               }}>{t('viewer.addAsQuote')}</div>

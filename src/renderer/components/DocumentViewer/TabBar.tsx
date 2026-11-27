@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react'
 import type { TextSource } from '../../models/types'
-import { Icon, faXmark, faFile, faHeadphones, faVideo, faImage, faGear, faGitMerge, faNotebookPen, SURVEY_ICON, type IconComponent } from '../Icon'
-import { isAnalysisTab, isMapTab, isPreferencesTab, isMergeTab, isQueryBuilderTab, isNotebookTab, mapGuidFromTabId, notebookGuidFromTabId } from '../../utils/tab-ids'
+import { Icon, faXmark, faFile, faHeadphones, faVideo, faImage, faGear, faGitMerge, faNotebookPen, faSparkles, SURVEY_ICON, type IconComponent } from '../Icon'
+import { isAnalysisTab, isMapTab, isPreferencesTab, isMergeTab, isAiReviewTab, isQueryBuilderTab, isNotebookTab, mapGuidFromTabId, notebookGuidFromTabId } from '../../utils/tab-ids'
 import { useDocumentStore } from '../../stores/document-store'
 import { useRelationshipMapStore } from '../../stores/relationship-map-store'
 import { useAnalysisTabsStore } from '../../stores/analysis-tabs-store'
@@ -94,6 +94,7 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
     }
     if (isPreferencesTab(tabId)) return t('tabs.preferences')
     if (isMergeTab(tabId)) return t('tabs.mergeProjects')
+    if (isAiReviewTab(tabId)) return t('ai.review.title')
     if (isNotebookTab(tabId)) {
       const guid = notebookGuidFromTabId(tabId)
       return folders.find((f) => f.guid === guid)?.name || t('documents.notebook')
@@ -115,6 +116,7 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
     }
     if (isPreferencesTab(tabId)) return faGear
     if (isMergeTab(tabId)) return faGitMerge
+    if (isAiReviewTab(tabId)) return faSparkles
     if (isNotebookTab(tabId)) return faNotebookPen
     const source = sourceMap.get(tabId)
     if (!source) return null
@@ -145,7 +147,7 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
   const tint = useIconTint()
   const tintFor = (tabId: string): React.CSSProperties => {
     if (isMapTab(tabId) || isQueryBuilderTab(tabId) || isAnalysisTab(tabId)) return {}
-    if (isPreferencesTab(tabId) || isMergeTab(tabId)) return {}
+    if (isPreferencesTab(tabId) || isMergeTab(tabId) || isAiReviewTab(tabId)) return {}
     if (isNotebookTab(tabId)) return tint('folder')
     const source = sourceMap.get(tabId)
     if (!source) return {}
@@ -202,6 +204,8 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
   return (
     <div
       className="tab-bar"
+      role="tablist"
+      aria-label={t('tabs.openDocuments')}
       onDragLeave={(e) => {
         if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
           setDragOverIdx(null)
@@ -225,6 +229,26 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
             onDrop={(e) => handleDrop(e, i)}
             onDragEnd={handleDragEnd}
             onClick={() => { if (!isEditingThis) onSelectTab(guid) }}
+            role="tab"
+            aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              // ← → (and Home End) open the neighbouring tab, as the ribbon's
+              // tabs do; Delete or Backspace closes this one.
+              const keys: Record<string, number> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: openTabs.length - 1 }
+              if (e.key in keys) {
+                e.preventDefault()
+                const rtl = getComputedStyle(e.currentTarget).direction === 'rtl'
+                const to = rtl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') ? 2 * i - keys[e.key] : keys[e.key]
+                onSelectTab(openTabs[(to + openTabs.length) % openTabs.length])
+                const strip = e.currentTarget.parentElement
+                requestAnimationFrame(() => strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus())
+              } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault()
+                requestClose(guid)
+              }
+            }}
             onDoubleClick={() => {
               // Rename map tabs in place; document tabs stay read-only.
               if (mapGuid) {
@@ -291,7 +315,7 @@ export function TabBar({ openTabs, activeTab, sources, onSelectTab, onCloseTab, 
                 {name}
               </span>
             )}
-            <span
+            <span aria-hidden="true"
               className="tab-close"
               onClick={(e) => { e.stopPropagation(); requestClose(guid) }}
               title={t('tabs.closeTab')}

@@ -10,20 +10,21 @@
  * Import this module first in every entry point so `window.api` exists
  * before any component touches it.
  */
-import { invoke } from '@tauri-apps/api/core'
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { emit, emitTo } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import type { ImportItem, ImportState, MagnoliaAPI } from '../models/types'
+import type { ByteSource, ImportedFile, ImportItem, ImportState, MagnoliaAPI, Project, Query, QueryGraphLayout, TextSource } from '../models/types'
 import { base64ToBytes, extractPdfText } from './pdf-text'
 import { t } from '../i18n'
 import { withDocumentLanguage } from '../utils/document-language'
 import { guardComposition } from '../utils/keys'
+import { buildPdfTextMap, forgetDrawnText, setDrawnText } from '../utils/pdf-text-map'
 
 const current = getCurrentWebviewWindow()
 const MAIN = 'main'
 
-const platform = /Mac/i.test(navigator.userAgent)
+const platform: MagnoliaAPI['platform'] = /Mac/i.test(navigator.userAgent)
   ? 'darwin'
   : /Windows/i.test(navigator.userAgent)
     ? 'win32'
@@ -66,32 +67,69 @@ function onQueued<T>(event: string, callback: (payload: T) => void): () => void 
 // ── PDF text ──────────────────────────────────────────────────────────
 
 type ProgressCallback = (p: { stage: string; current: number; total: number }) => void
+
+/** A project as the backend reads it, before its PDFs' text is filled in:
+ *  sources the backend couldn't read text from are flagged. */
+type LoadedProject = Project & { sourceContents: Record<string, string> }
+type PendingPdfText = { _pendingPdfText?: boolean }
+/** A PDF whose text came from its project file (its REFI-QDA representation). */
+type FromFile = { _textFromFile?: boolean }
+/** A whole-document coding's passage on a PDF whose text isn't read yet
+ *  (magnolia-core reader.rs place_document_codings). */
+type WholeDocument = TextSource['selections'][number] & { _wholeDocument?: boolean }
+
+/** A file as the backend reads it for import: a PDF's text is still to be
+ *  read here (from formatting.pdfBase64) when it's flagged. */
+type RawImport = ImportedFile & PendingPdfText
 const localProgress = new Set<ProgressCallback>()
 
 /** Fill in text + page offsets for PDFs the backend flagged
  *  `_pendingPdfText` in a loaded project. `readBytes` fetches a source's
  *  PDF by its handle. */
-async function completeProjectPdfText(
-  data: any,
+async function completeProjectPdfText<T extends LoadedProject | null>(
+  data: T,
   readBytes: (handle: string) => Promise<Uint8Array | null>,
   /** Report progress to the project-loading overlay. Off for a file read
    *  alongside the open project (merge, inter-coder agreement): nothing
    *  would close the overlay afterwards. */
   reportProgress = true
-): Promise<any> {
+): Promise<T> {
   if (!data?.sources) return data
-  const pending = data.sources.filter((s: any) => s._pendingPdfText)
+  // Only the open project's PDFs are drawn by the viewer.
+  const forViewer = reportProgress
+  if (forViewer) forgetDrawnText()
+  const pending = (data.sources as (TextSource & PendingPdfText)[]).filter((s) => s._pendingPdfText)
   let done = 0
   for (const source of pending) {
     delete source._pendingPdfText
     const fd = source.formatData ?? {}
+    const fromFileFlag = (source as FromFile)._textFromFile
+    delete (source as FromFile)._textFromFile
     const handle = fd.pdfFilePath
     try {
       const bytes = fd.pdfBase64 ? base64ToBytes(fd.pdfBase64) : handle ? await readBytes(handle) : null
       if (bytes) {
-        const { text, pageOffsets } = await extractPdfText(bytes)
-        data.sourceContents[source.guid] = text
-        if (!fd.pdfPageOffsets?.length) source.formatData = { ...fd, pdfPageOffsets: pageOffsets }
+        const { text: drawnText, pageOffsets: drawnPageOffsets } = await extractPdfText(bytes)
+        // The PDF's text is the one its file carries, where its passages
+        // are (magnolia-core reader.rs); pdf.js's reading is what's drawn.
+        const fromFile = fromFileFlag === true
+        const text = fromFile ? data.sourceContents[source.guid] : drawnText
+        if (!fromFile) data.sourceContents[source.guid] = text
+        const map = buildPdfTextMap(text, drawnText)
+        if (forViewer) setDrawnText(source.guid, map, drawnPageOffsets)
+        // Page offsets are positions in the PDF's text: kept if the file
+        // has them, else where each drawn page starts.
+        if (!fd.pdfPageOffsets?.length) {
+          source.formatData = { ...fd, pdfPageOffsets: drawnPageOffsets.map((o) => map.toDoc(o, 'start')) }
+        }
+        // A coding of the whole PDF (from another program) covers all of
+        // its text, now that there is some.
+        source.selections = source.selections.map((sel) => {
+          if (!(sel as WholeDocument)._wholeDocument) return sel
+          const { _wholeDocument: _flag, ...rest } = sel as WholeDocument
+          void _flag
+          return { ...rest, startPosition: 0, endPosition: Array.from(text).length }
+        })
       }
     } catch (err) {
       // Still viewable; just no searchable text.
@@ -104,31 +142,52 @@ async function completeProjectPdfText(
 }
 
 /** Same for an imported document: `formatting.pdfBase64` → content. */
-async function completeImportedPdf(doc: any): Promise<any> {
-  if (!doc?._pendingPdfText) return doc
+async function completeImportedPdf(doc: RawImport): Promise<ImportedFile> {
+  if (!doc._pendingPdfText || doc.error !== undefined) return doc
   delete doc._pendingPdfText
+  const formatting = doc.formatting
   try {
-    const { text, pageOffsets } = await extractPdfText(base64ToBytes(doc.formatting.pdfBase64))
+    // An imported PDF's bytes come with it; without them it can't be read.
+    if (!formatting?.pdfBase64) throw new Error('The imported PDF has no bytes')
+    const { text, pageOffsets } = await extractPdfText(base64ToBytes(formatting.pdfBase64))
     doc.content = text
-    doc.formatting.pdfPageOffsets = pageOffsets
+    formatting.pdfPageOffsets = pageOffsets
     return doc
-  } catch (err: any) {
+  } catch (err) {
     // pdf.js's messages are technical; say what's wrong in plain words.
     console.error(`Could not read the PDF ${doc.name}:`, err)
-    return { name: doc.name, error: t(err?.name === 'PasswordException' ? 'importProgress.pdfPassword' : 'importProgress.pdfDamaged') }
+    const password = err instanceof Error && err.name === 'PasswordException'
+    return { name: doc.name, error: t(password ? 'importProgress.pdfPassword' : 'importProgress.pdfDamaged') }
   }
 }
 
-async function completeImports(result: any): Promise<any> {
-  if (Array.isArray(result)) return Promise.all(result.map(completeImportedPdf))
-  return completeImportedPdf(result)
-}
 
 async function readMedia(handle: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('read_media', { handle, archivePath: activeProjectPath })
 }
 
-async function openedProject(data: any): Promise<any> {
+// Audio and video are streamed (src-tauri/src/media.rs): the players load a
+// URL answered in byte ranges, and the waveform reads only what it needs —
+// never the whole recording at once.
+function mediaUrl(handle: string, mimeType?: string): string {
+  const query = new URLSearchParams()
+  if (activeProjectPath) query.set('project', activeProjectPath)
+  if (mimeType) query.set('type', mimeType)
+  const q = query.toString()
+  return convertFileSrc(handle, 'magnolia-media') + (q ? `?${q}` : '')
+}
+
+async function openMedia(handle: string): Promise<ByteSource> {
+  const archivePath = activeProjectPath
+  const size = await invoke<number>('media_size', { handle, archivePath })
+  return {
+    size,
+    read: async (start, end) =>
+      new Uint8Array(await invoke<ArrayBuffer>('read_media_range', { handle, start, end, archivePath }))
+  }
+}
+
+async function openedProject<T extends LoadedProject | null>(data: T): Promise<T> {
   if (!data) return data
   return completeProjectPdfText(data, async (h) => new Uint8Array(await readMedia(h)))
 }
@@ -141,7 +200,7 @@ async function openedProject(data: any): Promise<any> {
 const importProgress = new Set<(s: ImportState) => void>()
 const OFFICE = /\.(docx|rtf|odt)$/i
 
-async function readImports(filePaths: string[]): Promise<any[]> {
+async function readImports(filePaths: string[]): Promise<ImportedFile[]> {
   const items: ImportItem[] = filePaths.map((p) => ({
     name: droppedFiles.get(p)?.name ?? p.split(/[\\/]/).pop() ?? p,
     stage: 'waiting'
@@ -150,27 +209,27 @@ async function readImports(filePaths: string[]): Promise<any[]> {
     const state = { items: items.map((it) => ({ ...it })), finished }
     for (const cb of importProgress) cb(state)
   }
-  const out: any[] = []
+  const out: ImportedFile[] = []
   for (const [i, p] of filePaths.entries()) {
     const item = items[i]
     item.stage = OFFICE.test(item.name) ? 'converting' : 'reading'
     report()
-    let doc: any
+    let doc: RawImport
     try {
       const file = droppedFiles.get(p)
       if (file) {
         droppedFiles.delete(p)
         doc = await readDroppedFile(file)
       } else {
-        doc = (await invoke<any[]>('read_text_files', { filePaths: [p] }))[0]
+        doc = (await invoke<RawImport[]>('read_text_files', { filePaths: [p] }))[0]
       }
       if (doc?._pendingPdfText) {
         item.stage = 'readingText'
         report()
       }
       doc = await completeImportedPdf(doc)
-    } catch (err: any) {
-      doc = { name: item.name, error: err?.message || String(err) }
+    } catch (err) {
+      doc = { name: item.name, error: (err instanceof Error && err.message) || String(err) }
     }
     if (doc?.error) {
       item.stage = 'failed'
@@ -186,13 +245,19 @@ async function readImports(filePaths: string[]): Promise<any[]> {
 
 // ── OS file drops ─────────────────────────────────────────────────────
 // The webview gives dropped files' bytes but not their paths, so
-// getPathForFile returns a token and readTextFiles uploads the bytes.
+// getPathForFile returns a token, and readDroppedFile reads the file from
+// disk if the backend can find it there, otherwise uploads its bytes.
 
 const DROP_PREFIX = 'magnolia-drop://'
 const droppedFiles = new Map<string, File>()
 let nextDropId = 1
 
-async function readDroppedFile(file: File): Promise<any> {
+async function readDroppedFile(file: File): Promise<RawImport> {
+  // Read it from disk where the backend can find it (macOS): far quicker
+  // than reading a large video into the page and sending it over IPC.
+  const path = await invoke<string | null>('dropped_file_path', { name: file.name, size: file.size })
+    .catch(() => null)
+  if (path) return (await invoke<RawImport[]>('read_text_files', { filePaths: [path] }))[0]
   let bytes: ArrayBuffer
   try {
     bytes = await file.arrayBuffer()
@@ -272,7 +337,7 @@ window.addEventListener('DOMContentLoaded', syncTitle)
 // drop targets are reachable.
 window.addEventListener('dragstart', () => {
   if (current.label !== MAIN) return
-  if ((window as any).__suppressRaiseChildWindows) return
+  if (window.__suppressRaiseChildWindows) return
   void invoke('raise_other_windows')
 })
 
@@ -297,6 +362,7 @@ const api: MagnoliaAPI = {
   syncSetConfig: (url, anonKey) => invoke('sync_set_config', { url, anonKey }),
   syncClearConfig: () => invoke('sync_clear_config'),
   syncTestConnection: () => invoke('sync_test_connection'),
+  platform,
   getFileSize: (filePath) => invoke('get_file_size', { filePath }),
   readPdfFile: async (filePath) => new Uint8Array(await readMedia(filePath)),
   setActiveProjectPath: async (filePath) => {
@@ -320,7 +386,7 @@ const api: MagnoliaAPI = {
   checkOutProject: (filePath, userName, steal) => invoke('check_out_project', { filePath, userName, steal }),
   checkInProject: (filePath, userName) => invoke('check_in_project', { filePath, userName }),
   readQdpxForCompare: async (filePath) => {
-    const data = await invoke<any>('read_qdpx_for_compare', { filePath })
+    const data = await invoke<Awaited<ReturnType<MagnoliaAPI['readQdpxForCompare']>>>('read_qdpx_for_compare', { filePath })
     // The comparison file isn't the active archive: read its PDFs from it.
     return completeProjectPdfText(data, async (handle) => {
       const buf = await invoke<ArrayBuffer>('read_compare_binary', { comparisonFilePath: filePath, handle })
@@ -334,6 +400,12 @@ const api: MagnoliaAPI = {
   },
   saveProject: (data) => invoke('save_project', { data }),
   saveProjectAs: (data) => invoke('save_project_as', { data }),
+  showMessage: (message, kind) => invoke('show_message', { message, kind: kind ?? null }),
+  diagnosticsInfo: (filePath) => invoke('diagnostics_info', { filePath }),
+  askConfirm: (message, okLabel) =>
+    invoke<boolean>('ask_confirm', { message, okLabel: okLabel ?? t('common.ok'), cancelLabel: t('common.cancel') }),
+  confirmLosingChanges: (name, why) =>
+    invoke<boolean>('confirm_losing_changes', { name, error: why.error ?? null, lockedBy: why.lockedBy ?? null, closing: !!why.closing }),
   createProjectCopy: (data) => invoke('create_project_copy', { data }),
   createNewProjectFile: () => invoke('create_new_project_file'),
   importTextFile: async () => {
@@ -352,23 +424,28 @@ const api: MagnoliaAPI = {
     droppedFiles.set(token, file)
     return token
   },
-  reimportDocument: async (sourceType) => completeImports(await invoke('reimport_document', { sourceType })),
+  reimportDocument: async (sourceType) => {
+    const doc = await invoke<RawImport | null>('reimport_document', { sourceType })
+    return doc && completeImportedPdf(doc)
+  },
   openLicence: () => invoke('open_licence'),
   openAcknowledgements: () => invoke('open_acknowledgements'),
   readAudioFile: readMedia,
   readImageFile: readMedia,
   readVideoFile: readMedia,
+  mediaUrl,
+  openMedia,
   importTranscript: () => invoke('import_transcript'),
   // Every PDF export: in the interface's language and direction.
-  exportPdf: (html, defaultName, dialogTitle, headerTemplate, footerTemplate) =>
-    invoke('export_pdf', { html: withDocumentLanguage(html), defaultName, dialogTitle, headerTemplate, footerTemplate }),
+  exportPdf: (html, defaultName, dialogTitle, headerTemplate, footerTemplate, script) =>
+    invoke('export_pdf', { html: withDocumentLanguage(html), defaultName, dialogTitle, headerTemplate, footerTemplate, script: script ?? null }),
   exportCodebook: (codes) => invoke('export_codebook', { codes }),
   importCodebook: () => invoke('import_codebook'),
   showNewQueryDialog: () => {},
 
   // Query builder (runs in a main-window tab; round-trips main → main).
   onQueryFromBuilder: (callback) =>
-    on<{ query: any; editSavedQueryGuid?: string; graphLayout?: any }>('qb-query-result', (p) =>
+    on<{ query: Query; editSavedQueryGuid?: string; graphLayout?: QueryGraphLayout }>('qb-query-result', (p) =>
       callback(p.query, p.editSavedQueryGuid, p.graphLayout)
     ),
   sendQueryToMain: (query, editSavedQueryGuid, graphLayout) => {
@@ -376,10 +453,12 @@ const api: MagnoliaAPI = {
     toMain('qb-query-result', { query, editSavedQueryGuid, graphLayout })
   },
   sendPreviewToMain: (query, graphLayout) => toMain('qb-preview-result', { query, graphLayout }),
-  onPreviewFromBuilder: (callback) => on<any>('qb-preview-result', (p) => callback(p.query, p.graphLayout)),
+  onPreviewFromBuilder: (callback) =>
+    on<{ query: Query; graphLayout?: QueryGraphLayout }>('qb-preview-result', (p) => callback(p.query, p.graphLayout)),
   sendSaveQueryToMain: (query, name, graphLayout, savedGuid) => toMain('qb-save-query-result', { query, name, graphLayout, savedGuid }),
   onSaveQueryFromBuilder: (callback) =>
-    on<any>('qb-save-query-result', (p) => callback(p.query, p.name, p.graphLayout, p.savedGuid)),
+    on<{ query: Query; name: string; graphLayout?: QueryGraphLayout; savedGuid?: string }>('qb-save-query-result', (p) =>
+      callback(p.query, p.name, p.graphLayout, p.savedGuid)),
   onMenuAction: (callback) => on<string>('menu-action', callback),
 
   // Theme and interface scale broadcast to every other window.
@@ -411,7 +490,7 @@ const api: MagnoliaAPI = {
   getCodebookData: () => invoke('get_window_data'),
   onCodebookData: (callback) => on('codebook-init-data', callback),
   sendCodebookUpdate: (action, ...args) => toMain('codebook-update', { action, args }),
-  onCodebookUpdate: (callback) => on<any>('codebook-update', (p) => callback(p.action, ...p.args)),
+  onCodebookUpdate: (callback) => on('codebook-update', callback),
 
   // Welcome window
   sendWelcomeAction: (action) => void invoke('welcome_action', { action }),
@@ -420,6 +499,7 @@ const api: MagnoliaAPI = {
   onNewProjectAtPath: (callback) => onQueued<{ filePath: string; projectName: string }>('new-project-at-path', callback),
   onFlushAndClose: (callback) => on('flush-and-close', () => callback()),
   notifyFlushComplete: () => void invoke('flush_complete'),
+  cancelFlush: () => void invoke('flush_cancelled'),
   sendFlushHeartbeat: () => void invoke('flush_heartbeat'),
   trackRecentProject: (name, filePath) => void invoke('track_recent_project', { name, filePath }),
   onRecentProjectsChanged: (callback) => on('recent-projects-changed', () => callback()),
@@ -438,7 +518,7 @@ const api: MagnoliaAPI = {
   getLogbookData: () => invoke('get_window_data'),
   onLogbookData: (callback) => on('logbook-init-data', callback),
   sendLogbookUpdate: (action, ...args) => toMain('logbook-update', { action, args }),
-  onLogbookUpdate: (callback) => on<any>('logbook-update', (p) => callback(p.action, ...p.args)),
+  onLogbookUpdate: (callback) => on('logbook-update', callback),
 
   // Memos window (every memo in the project)
   openMemosWindow: (data) => void invoke('open_child_window', { kind: 'memos', data }),
@@ -447,11 +527,11 @@ const api: MagnoliaAPI = {
   onMemosWindowData: (callback) => on('memos-init-data', callback),
   sendMemosWindowAction: (action, ...args) => toMain('memos-window-action', { action, args }),
   focusMainWindow: () => void invoke('focus_main_window'),
-  onMemosWindowAction: (callback) => on<any>('memos-window-action', (p) => callback(p.action, ...p.args)),
+  onMemosWindowAction: (callback) => on('memos-window-action', callback),
 
   // Analysis actions (main → main)
   sendAnalysisAction: (action, ...args) => toMain('analysis-action', { action, args }),
-  onAnalysisAction: (callback) => on<any>('analysis-action', (p) => callback(p.action, ...p.args)),
+  onAnalysisAction: (callback) => on('analysis-action', callback),
 
   exportCsv: (content, defaultName) => invoke('export_csv', { content, defaultName }),
   exportSvg: (content, defaultName) => invoke('export_svg', { content, defaultName }),
@@ -483,9 +563,9 @@ const api: MagnoliaAPI = {
   fitUpdateWindow: (delta) => void invoke('update_window_fit', { delta }),
   getAppVersion: () => invoke('get_app_version'),
   checkForUpdates: () => void invoke('check_for_updates'),
-  onUpdateStatus: (callback) => on('update:status', callback as any),
+  onUpdateStatus: (callback) => on('update:status', callback),
   getUpdateBadge: () => invoke('get_update_badge'),
-  onUpdateBadge: (callback) => on('update:badge', callback as any),
+  onUpdateBadge: (callback) => on('update:badge', callback),
 
   // Inter-coder Agreement results window (pop-out)
   openIntercoderResultsWindow: (data) => void invoke('open_child_window', { kind: 'intercoder-results', data }),
@@ -493,8 +573,8 @@ const api: MagnoliaAPI = {
   closeIntercoderResultsWindow: () => void invoke('close_child_window', { kind: 'intercoder-results' }),
   getIntercoderResultsData: () => invoke('get_window_data'),
   onIntercoderResultsData: (callback) => on('intercoder-results-init-data', callback),
-  sendIntercoderResultsAction: (action, payload) => toMain('intercoder-results-action', { action, payload }),
-  onIntercoderResultsAction: (callback) => on<any>('intercoder-results-action', (p) => callback(p.action, p.payload)),
+  sendIntercoderResultsAction: (action, ...args) => toMain('intercoder-results-action', { action, payload: args[0] }),
+  onIntercoderResultsAction: (callback) => on('intercoder-results-action', callback),
   onIntercoderResultsClosed: (callback) => on('intercoder-results-window-closed', () => callback()),
 
   // Query results window (pop-out)
@@ -503,8 +583,8 @@ const api: MagnoliaAPI = {
   updateQueryResultsWindow: (data) => void invoke('update_query_results_window', { data }),
   getQueryResultsData: () => invoke('get_window_data'),
   onQueryResultsData: (callback) => on('query-results-init-data', callback),
-  sendQueryResultsAction: (action, payload) => toMain('query-results-action', { action, payload }),
-  onQueryResultsAction: (callback) => on<any>('query-results-action', (p) => callback(p.action, p.payload)),
+  sendQueryResultsAction: (action, ...args) => toMain('query-results-action', { action, payload: args[0] }),
+  onQueryResultsAction: (callback) => on('query-results-action', callback),
   jumpToQueryResult: (target) => {
     toMain('query-results-jump', target)
     void invoke('focus_main_window')
@@ -518,12 +598,17 @@ const api: MagnoliaAPI = {
   loadPreferences: () => invoke('load_preferences'),
   savePreferences: (prefs) => invoke('save_preferences', { prefs }),
   sendPreferencesUpdate: (prefs) => void invoke('preferences_update', { prefs }),
-  onPreferencesUpdate: (callback) => on('preferences-update', callback)
+  onPreferencesUpdate: (callback) => on('preferences-update', callback),
+  mcpSetEnabled: (enabled) => invoke('mcp_set_enabled', { enabled }),
+  mcpReply: (callId, content, isError) => invoke('mcp_reply', { callId, content, isError }),
+  onMcpCall: (callback) => on('mcp-call', callback),
+  mcpConnectorSettings: () => invoke('mcp_connector_settings'),
+  mcpAddToClaudeDesktop: () => invoke('mcp_add_to_claude_desktop'),
+  mcpClaudeDesktopFound: () => invoke('mcp_claude_desktop_found')
 }
 
 // Synchronous at startup so CSS / components can branch on it.
-;(api as any).platform = platform
-;(window as any).api = api
+;window.api = api
 
 // In a web view, window.close() only closes windows a page opened itself,
 // so in a pop-out (memo editor, Query Results, …) it did nothing. Close the
