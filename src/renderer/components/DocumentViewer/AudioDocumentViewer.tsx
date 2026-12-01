@@ -4,6 +4,7 @@
  * Transcript supports transcription mode (editable) and coding mode (read-only with full coding).
  */
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { MediaPlayError, playErrorOf } from './MediaPlayError'
 import { TranscriptEditor } from './TranscriptEditor'
 import { WaveformSeekBar } from './WaveformSeekBar'
 import { usePreferencesStore } from '../../stores/preferences-store'
@@ -65,12 +66,19 @@ export function AudioDocumentViewer({ source, content }: Props) {
   const [externalHighlight, setExternalHighlight] = useState<{ startCp: number; endCp: number } | null>(null)
   const scrollTarget = useDocumentStore((s) => (s as any).scrollTarget)
   const clearScrollTarget = useDocumentStore((s) => (s as any).clearScrollTarget)
+  // The timer that ends the highlight lives in a ref: clearScrollTarget()
+  // re-runs the effect at once, and its cleanup would otherwise cancel the
+  // timer and leave the highlight on for good.
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+  }, [])
   useEffect(() => {
     if (!scrollTarget) return
     setExternalHighlight({ startCp: scrollTarget.startCp, endCp: scrollTarget.endCp })
     clearScrollTarget?.()
-    const timer = setTimeout(() => setExternalHighlight(null), 1800)
-    return () => clearTimeout(timer)
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => setExternalHighlight(null), 1800)
   }, [scrollTarget, clearScrollTarget])
 
   const audioData = source.formatData as {
@@ -86,12 +94,14 @@ export function AudioDocumentViewer({ source, content }: Props) {
   // The waveform reads the file a range at a time; until it's decoded (or
   // if that fails) the seek bar shows the plain progress bar.
   const [audioUrl, setAudioUrl] = useState('')
+  const [playError, setPlayError] = useState(false)
   const [peaks, setPeaks] = useState<Float32Array | null>(null)
   useEffect(() => {
     if (!hasAudio) return
     const abort = new AbortController()
     const handle = audioData!.audioFilePath!
     setPeaks(null)
+    setPlayError(false)
     setAudioUrl(window.api.mediaUrl(handle, audioData!.mimeType || 'audio/mpeg'))
     window.api.openMedia(handle)
       .then((media) => decodePeaks(media, { signal: abort.signal, onProgress: setPeaks }))
@@ -125,7 +135,8 @@ export function AudioDocumentViewer({ source, content }: Props) {
 
   const togglePlayPause = useCallback(() => {
     const a = getAudio(); if (!a) return
-    if (a.paused) a.play(); else a.pause()
+    // A media file that can't play shows its own error (onError).
+    if (a.paused) void a.play(); else a.pause()
   }, [])
 
   const seekTo = useCallback((seconds: number) => {
@@ -178,10 +189,21 @@ export function AudioDocumentViewer({ source, content }: Props) {
     if (isFinite(dur)) a.currentTime = ratio * dur
   }, [])
 
+  // Ends the drag in progress; also run if the viewer closes mid-drag (as
+  // is a held rewind/forward), so the document isn't left listening for a
+  // drag that can't finish.
+  const endSeekDragRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { endSeekDragRef.current?.(); stopHold() }, [stopHold])
   const handleSeekBarMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    endSeekDragRef.current?.()
     seekFromEvent(e)
     const onMove = (ev: MouseEvent) => seekFromEvent(ev)
-    const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp) }
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      endSeekDragRef.current = null
+    }
+    endSeekDragRef.current = onUp
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
   }, [seekFromEvent])
@@ -192,7 +214,7 @@ export function AudioDocumentViewer({ source, content }: Props) {
   const footPedalMappings = usePreferencesStore((s) => s.footPedalMappings)
   const prefsLoaded = usePreferencesStore((s) => s.loaded)
   const loadPrefs = usePreferencesStore((s) => s.load)
-  useEffect(() => { if (!prefsLoaded) loadPrefs() }, [prefsLoaded, loadPrefs])
+  useEffect(() => { if (!prefsLoaded) void loadPrefs() }, [prefsLoaded, loadPrefs])
 
   useEffect(() => {
     // Foot-pedal shortcuts have to fire even when the transcription
@@ -234,11 +256,14 @@ export function AudioDocumentViewer({ source, content }: Props) {
         src={audioUrl}
         preload="auto"
         onTimeUpdate={handleTimeUpdate}
-        onLoadedMetadata={handleLoadedMetadata}
+        onLoadedMetadata={() => { setPlayError(false); handleLoadedMetadata() }}
         onPlay={handlePlay}
         onPause={handlePause}
         onEnded={handlePause}
+        onError={(e) => setPlayError(!!playErrorOf(e.currentTarget))}
       />
+
+      {playError && <MediaPlayError />}
 
       {/* Audio controls bar — sits on the panel surface so the
           viewer reads as a single continuous surface with the

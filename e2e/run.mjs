@@ -18,6 +18,7 @@
 // runs the qdpx_tool example) to change the file before the app opens it.
 
 import { spawn, spawnSync } from 'node:child_process'
+import { Script } from 'node:vm'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
@@ -90,6 +91,13 @@ function runInApp(name, script, project, dataDir) {
   })
 }
 
+/** Remove a spec's folder. Windows refuses while the app it just ran
+ *  still has a file open — its handles go moments after it exits — so the
+ *  removal is retried rather than failing the run. */
+function removeTree(dir) {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+}
+
 /** A fresh project folder: a copy of `from`, and settings of its own. */
 function workspace(from, fileName = 'Project.qdpx') {
   const dir = mkdtempSync(join(tmpdir(), 'magnolia-e2e-'))
@@ -97,7 +105,7 @@ function workspace(from, fileName = 'Project.qdpx') {
   if (from) copyFileSync(from, project)
   const data = join(dir, 'userdata')
   mkdirSync(data, { recursive: true })
-  writeFileSync(join(data, 'magnolia-preferences.json'), JSON.stringify({ userName: 'Tester', toolbarStyle: 'ribbon', language: 'en' }))
+  writeFileSync(join(data, 'magnolia-preferences.json'), JSON.stringify({ userName: 'Tester', language: 'en' }))
   return { dir, project, data }
 }
 
@@ -114,6 +122,20 @@ const harness = readFileSync(join(HERE, 'harness.js'), 'utf8')
 // As a URL path: forward slashes, and a leading one on Windows (/D:/…).
 const ROOT_URL = (ROOT.startsWith('/') ? '' : '/') + ROOT.replace(/\\/g, '/')
 const withHarness = (spec) => `${spec.replaceAll('__E2E_ROOT__', ROOT_URL)}\n${harness}`
+
+/** A spec's source with the harness after it, parsed before it is sent.
+ *  A spec that doesn't parse reports nothing at all, which otherwise takes
+ *  the whole ten-minute timeout to show up as "0/0 checks, did not
+ *  finish" and says nothing about why. */
+function readSpec(file, name) {
+  const source = readFileSync(file, 'utf8')
+  try {
+    new Script(source, { filename: `${name}.js` })
+  } catch (e) {
+    throw new Error(`${name}.js doesn't parse: ${e.message}`)
+  }
+  return withHarness(source)
+}
 
 /** Print a script's report; returns whether it passed. */
 function report(name, lines) {
@@ -143,13 +165,13 @@ async function main() {
       qdpxTool('write', seed, ws.project)
       const maker = makeLarge ? join(HERE, 'perf', 'make-large.js') : join(HERE, 'fixture', 'make-sample.js')
       const out = makeLarge ? LARGE : FIXTURE
-      const lines = await runInApp('make', withHarness(readFileSync(maker, 'utf8')), ws.project, ws.data)
+      const lines = await runInApp('make', readSpec(maker, 'make'), ws.project, ws.data)
       allOk = report(makeLarge ? 'make-large' : 'make-sample', lines)
       if (allOk) {
         copyFileSync(ws.project, out)
         console.log(`wrote ${out}`)
       }
-      rmSync(ws.dir, { recursive: true, force: true })
+      removeTree(ws.dir)
       return allOk
     }
     if (!existsSync(FIXTURE)) throw new Error(perf ? 'no large project: run `node e2e/run.mjs --make-large`' : 'no sample project: run `node e2e/run.mjs --make-fixture`')
@@ -164,14 +186,20 @@ async function main() {
       const ws = workspace(FIXTURE)
       const prepare = join(specDir, `${name}.prepare.mjs`)
       if (existsSync(prepare)) await (await import(pathToFileURL(prepare).href)).default(ws.project, { qdpxTool })
-      const ok = report(name, await runInApp(name, withHarness(readFileSync(join(specDir, `${name}.js`), 'utf8')), ws.project, ws.data))
-      allOk = allOk && ok
+      // A spec that won't parse fails on its own, so the rest still run.
+      const run = async (label, file, scriptName) => {
+        try {
+          return report(label, await runInApp(scriptName, readSpec(file, scriptName), ws.project, ws.data))
+        } catch (e) {
+          return report(label, [`ERROR ${e.message}`])
+        }
+      }
+      allOk = (await run(name, join(specDir, `${name}.js`), name)) && allOk
       const after = join(specDir, `${name}.after.js`)
       if (existsSync(after)) {
-        const okAfter = report(`${name} (reopened)`, await runInApp(`${name}.after`, withHarness(readFileSync(after, 'utf8')), ws.project, ws.data))
-        allOk = allOk && okAfter
+        allOk = (await run(`${name} (reopened)`, after, `${name}.after`)) && allOk
       }
-      rmSync(ws.dir, { recursive: true, force: true })
+      removeTree(ws.dir)
     }
   } finally {
     stop()

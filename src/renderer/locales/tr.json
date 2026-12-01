@@ -64,6 +64,7 @@
       "copy": "Kopyala",
       "paste": "Yapıştır",
       "selectAll": "Tümünü seç",
+      "fullScreen": "Tam Ekran",
       "codes": "Kodlar",
       "newCode": "Yeni kod",
       "codebook": "Kod kitabı",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "projenin denetimi artık {{name}} adlı kişide",
       "openAnyway": "Yine de aç",
       "closeAnyway": "Yine de kapat",
+      "replaceTitle": "“{{name}}” zaten var. Değiştirmek istiyor musunuz?",
+      "replaceMessage": "“{{folder}}” içinde aynı ada sahip bir dosya zaten var. Değiştirirseniz mevcut içeriğinin üzerine yazılır.",
+      "replace": "Değiştir",
       "cancel": "Vazgeç"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Proje açılamadı: {{detail}}",
       "qdpxNoProject": "Geçersiz QDPX dosyası: project.qde eksik",
       "qdpxUnreadableProject": "Geçersiz QDPX dosyası: project.qde okunamıyor",
+      "qdpxTextTooLarge": "Bu proje tek bir yerde (“{{entry}}”) Magnolia’nın açabileceğinden fazla metin içeriyor: 512 MB’tan fazla. Projede hiçbir şey değiştirilmedi.",
       "invalidProjectXml": "Geçersiz proje XML’i: {{detail}}",
       "notAProject": "Geçersiz proje XML’i: kök öğe <Project> değil",
       "invalidCodebookXml": "Geçersiz kod kitabı XML’i: {{detail}}",
@@ -192,13 +197,16 @@
         "noText_other": "“{{file}}” üzerine yazılmadı: projede {{count}} belge var, ancak hiçbirinin metni yüklenmemiş. Bu genellikle projenin tam açılmadığı anlamına gelir; şimdi kaydetmek belgelerin metnini siler. Projeyi yeniden açın; sorun sürerse bir yedekten geri yükleyin.",
         "missingFiles_one": "“{{file}}” kaydedilmedi: içe aktarılan {{count}} belgenin içeriği bulunamadı ({{names}}). İçerik bellekte, geçici önbellekte ya da mevcut proje dosyasında değildi; şimdi kaydetmek belgeyi boş kaydeder. Belgeyi yeniden içe aktarıp tekrar deneyin.",
         "missingFiles_other": "“{{file}}” kaydedilmedi: içe aktarılan {{count}} belgenin içeriği bulunamadı ({{names}}). İçerikler bellekte, geçici önbellekte ya da mevcut proje dosyasında değildi; şimdi kaydetmek belgeleri boş kaydeder. Belgeleri yeniden içe aktarıp tekrar deneyin.",
-        "newerFormat": "“{{file}}” Magnolia’nın daha yeni bir sürümüyle kaydedildi ({{savedBy}}). Bu sürüm onu gösterebilir ama kaydedemez; böylece yeni sürümün eklediği hiçbir şey kaybolmaz. Bu proje üzerinde çalışmak için Magnolia’yı güncelleyin."
+        "newerFormat": "“{{file}}” Magnolia’nın daha yeni bir sürümüyle kaydedildi ({{savedBy}}). Bu sürüm onu gösterebilir ama kaydedemez; böylece yeni sürümün eklediği hiçbir şey kaybolmaz. Bu proje üzerinde çalışmak için Magnolia’yı güncelleyin.",
+        "badGuid": "“{{file}}” kaydedilmedi: “{{name}}” belgesinin tanımlayıcısı ({{guid}}) eksik, hatalı ya da başka bir belgeyle ortak olduğundan güvenle saklanamıyor. Projeyi yeniden açıp tekrar deneyin.",
+        "badExtension": "“{{file}}” kaydedilmedi: “{{name}}” belgesinin dosya türü (“{{ext}}”) güvenle saklanamıyor. Projeyi yeniden açıp tekrar deneyin."
       },
       "typesetFailed": "Magnolia bu belgeyi sayfalara dizemedi. Belgeyi geldiği programda yeniden kaydetmeyi ya da PDF olarak kaydedip onu içe aktarmayı deneyin.",
       "save": {
         "noPermission": "Magnolia’nın proje dosyasını veya bulunduğu klasörü değiştirme izni yok. Klasörün kilitli ya da salt okunur olmadığını denetleyin veya bir kopyasını başka bir yere kaydedin.",
         "diskFull": "Diskte yeterli boş alan yok. Biraz yer açın ve yeniden deneyin.",
-        "notFound": "Projenin klasörü bulunamıyor. Taşınmış ya da yeniden adlandırılmış veya bağlı olmayan bir diskte olabilir."
+        "notFound": "Projenin klasörü bulunamıyor. Taşınmış ya da yeniden adlandırılmış veya bağlı olmayan bir diskte olabilir.",
+        "invalidXml": "Magnolia bu projeyi doğru yazamadı ({{detail}}), bu yüzden “{{file}}” olduğu gibi bırakıldı. Lütfen bu sorunu bildirin."
       },
       "caseCategory": "Vaka",
       "documentDescription": "{{name}} açıklaması",
@@ -288,8 +296,6 @@
     "mergeTitle": "Başka bir projeyi bu projeyle birleştir",
     "preferences": "Ayarlar",
     "updateAvailableTitle": "Yeni bir sürüm var — Ayarlar → Güncellemeler’i açın",
-    "openPreferences": "Ayarları aç",
-    "openPreferencesUpdate": "Ayarları aç — güncelleme var",
     "codebook": "Kod kitabı",
     "logbook": "Günlük",
     "memos": "Memolar",
@@ -303,15 +309,8 @@
     "manualDescription": "Magnolia kullanım kılavuzunu tarayıcınızda açın.",
     "licence": "Lisans",
     "licenceAttributions": "Lisans ve atıflar",
-    "licenceDescription": "Magnolia’nın lisansı (EUPL-1.2) ve paketlenmiş kitaplıkların atıfları.",
     "donate": "Bağış yap",
     "donateDescription": "Magnolia’yı kullanmak ücretsizdir, ancak geliştirmek bana para harcatıyor. İşinize yarıyorsa, masraflarımı karşılamak için bağış yapmayı düşünün.",
-    "help": "Yardım",
-    "analyse": "Analiz",
-    "analysisTools": "Analiz araçları",
-    "studio": "Stüdyo",
-    "studioTitle": "Çalışma alanı panellerini göster ya da gizle",
-    "panels": "Paneller",
     "locked": "Kilitli",
     "lockedTitle": "{{name}}, {{time}} zamanından beri bu dosya üzerinde çalışıyor — denetim sizde değil. Devralmak için tıklayın.",
     "minimise": "Simge durumuna küçült",
@@ -398,7 +397,8 @@
     "saving": "Kaydediliyor…",
     "clear": "Temizle",
     "discardChanges": "Değişikliklerden vazgeç",
-    "createdOn": "Oluşturulma: {{date}}"
+    "createdOn": "Oluşturulma: {{date}}",
+    "exportFailed": "Dosya dışa aktarılamadı.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Geri yerleştir",
@@ -761,7 +761,10 @@
     "unmute": "Sesi aç",
     "volumeDown": "Sesi azalt",
     "volume": "Ses düzeyi",
-    "volumeUp": "Sesi artır"
+    "volumeUp": "Sesi artır",
+    "cantPlay": "Bu kayıt oynatılamıyor.",
+    "cantPlayLinux": "Magnolia kayıtları sisteminizin GStreamer codec’leriyle oynatır. Bunları yükleyin (Debian ve Ubuntu’da: gstreamer1.0-libav ve gstreamer1.0-plugins-good), ardından belgeyi yeniden açın.",
+    "cantPlayAppImage": "AppImage yalnızca kendisiyle gelen biçimleri oynatabilir. Magnolia .deb veya .rpm paketinden yüklendiğinde ise sisteminizin codec’lerini kullanır; bunlara yenilerini ekleyebilirsiniz."
   },
   "transcript": {
     "switchToCoding": "Kodlama moduna geç",
@@ -919,8 +922,7 @@
     "alignLeft": "Sola hizala",
     "alignCenter": "Ortala",
     "alignRight": "Sağa hizala",
-    "fontColour": "Yazı rengi",
-    "size": "Boyut"
+    "fontColour": "Yazı rengi"
   },
   "codebook": {
     "title": "Kod kitabı",
@@ -1328,10 +1330,6 @@
       "support": "Magnolia’yı destekleyin",
       "aiAssistance": "Yapay zekâ yardımı"
     },
-    "toolbarStyle": {
-      "ribbon": "Şerit",
-      "icons": "Simgeler"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia Koyu",
@@ -1341,9 +1339,6 @@
     "themeHeading": "Tema",
     "default": "(varsayılan)",
     "interfaceScale": "Arayüz ölçeği",
-    "toolbarStyleHeading": "Araç çubuğu stili",
-    "colour": "Renk",
-    "colourful": "Renkli arayüz",
     "yourName": "Adınız",
     "yourNameText": "Adınız, farklı sürümler birleştirilirken iş arkadaşlarınızın bir projede yaptığınız değişiklikleri tanımasını sağlar ve dosyayı en son siz düzenlediğinizde proje dosyasının içine kaydedilir.",
     "enterName": "Adınızı girin",
@@ -1386,7 +1381,8 @@
     "supportText1": "Magnolia reklamsız, aboneliksiz ve buluta bağımlılık olmadan özgür ve açık kaynaklıdır. Bağımsız olarak geliştirilir ve sürdürülür. İşinizde yararlı oluyorsa, geliştirilmesine sponsor olmak onu ücretsiz tutmaya ve yeni özellikleri, düzeltmeleri ve sürekli desteği finanse etmeye yardımcı olur.",
     "supportText2": "GitHub Sponsors üzerinden aylık sponsor olabilir ya da tek seferlik katkıda bulunabilirsiniz. Bağlantı tarayıcınızda açılır.",
     "createdBy": "Magnolia, Dr. Cale Davis tarafından oluşturulmuş ve sürdürülmektedir.",
-    "sponsorOnGithub": "GitHub’da Magnolia’ya sponsor olun"
+    "sponsorOnGithub": "GitHub’da Magnolia’ya sponsor olun",
+    "saveFailed": "Magnolia tercihlerinizi kaydedemedi, bu yüzden bu değişiklik Magnolia bir dahaki açılışta korunmayacak.\n\n{{detail}}"
   },
   "app": {
     "report": "Rapor",
@@ -1412,10 +1408,13 @@
     "noCodesInReport": "Kodlar rapora eklenemez",
     "noQuotesInQuery": "Alıntılar sorguya eklenemez",
     "noAnalysesInQuery": "Analizler sorguya eklenemez",
-    "projectInfo": "Proje bilgileri",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "İçe aktarmak için bırakın",
-    "dropToImportHint": "O klasöre aktarmak için Belgeler’deki bir klasörün üzerine bırakın"
+    "dropToImportHint": "O klasöre aktarmak için Belgeler’deki bir klasörün üzerine bırakın",
+    "otherProjectWindow": "Bu pencere artık açık olmayan bir projeye ait, bu yüzden içinde yaptıklarınız burada uygulanmadı. Pencereyi kapatıp bu projeden yeniden açın.",
+    "openFailed": "Magnolia “{{name}}” projesini açamadı: {{error}}",
+    "saveUntitledFirst": "“{{name}}” henüz kaydedilmedi.\n\nDevam etmeden önce kaydedilsin mi?",
+    "untitledNotSaved": "henüz bir dosya olarak kaydedilmedi"
   },
   "analysis": {
     "save": "Analizi kaydet",
@@ -1748,10 +1747,6 @@
     "exportSvg": "SVG olarak dışa aktar",
     "fileName": "iliski-haritasi",
     "addText": "Metin ekle — metni yerleştirmek için tuvale tıklayın",
-    "togglePalette": "Paleti aç/kapat",
-    "popBack": "Ana pencereye geri yerleştir",
-    "unsavedText": "Bu haritada kaydedilmemiş değişiklikler var. Ne yapmak istersiniz?",
-    "saveTitle": "İlişki haritasını kaydet",
     "zoomOut": "Uzaklaştır",
     "zoomIn": "Yakınlaştır",
     "resetZoom": "%100’e sıfırla",
@@ -1759,21 +1754,8 @@
     "map": "Harita",
     "openMemo": "Ekli memoyu aç",
     "untitledMemo": "Adsız memo",
-    "none": "Yok",
-    "filterPlaceholder": "Süz…",
-    "sectionDocuments": "Belgeler ({{count}})",
-    "sectionSurveys": "Anketler ({{count}})",
     "sectionRespondents": "Katılımcılar ({{count}})",
     "sectionQuestions": "Sorular ({{count}})",
-    "cells": "Hücreler",
-    "sectionCodes": "Kodlar ({{count}})",
-    "sectionQueries": "Sorgular ({{count}})",
-    "sectionAnalyses": "Analizler ({{count}})",
-    "sectionMemos": "Memolar ({{count}})",
-    "project": "Proje",
-    "unlinked": "Bağlantısız",
-    "analysis": "Analiz",
-    "sectionQuotes": "Alıntılar ({{count}})",
     "empty": "Boş ilişki haritası",
     "kind": {
       "document": "BELGE",
@@ -1836,7 +1818,7 @@
   },
   "platform": {
     "altClickMac": "⌥-tıklama",
-    "altClick": "Alt-tıklama"
+    "shiftClick": "Shift-tıklama"
   },
   "codedPdf": {
     "fileName": "{{name}} (kodlanmış)",
@@ -2176,15 +2158,14 @@
       "listLabel": "Önerilen değişiklikler",
       "viewFocused": "Odaklı",
       "viewList": "Liste",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ ile gezinin",
-      "keysList": "↑ ↓ ile gezinin · Açmak veya kapatmak için Boşluk · Onaylamak için {{approve}} veya Enter · Reddetmek için {{reject}} veya Delete"
+      "keysList": "↑ ↓ ile gezinin · Belgede açmak için → · Açmak veya kapatmak için Boşluk",
+      "back": "İncelemeye dön"
     },
     "apps": {
-      "intro": "Claude aboneliğiniz varsa Claude Desktop’ı Magnolia ile API anahtarı olmadan kullanabilirsiniz: açık projeyi okur ve değişiklikler önerir; bunları Magnolia’da onaylar ya da reddedersiniz. Model Context Protocol (MCP) desteği olan diğer uygulamalar da çalışır.",
       "allow": "Bu bilgisayardaki yapay zekâ uygulamalarının Magnolia’yı kullanmasına izin ver",
-      "howProjects": "Yine de her proje için önce o projenin Yapay zekâ yardımı bölmesinde izin istenir. Bir uygulamanın okuduğu her şey orada listelenir; önerdiği değişiklikler ise Yapay zekâ yardımı görüntüleyicisinde bekler. Uygulama, okuduklarını kendi yapay zekâ hizmetine gönderir.",
       "addToClaude": "Magnolia’yı Claude Desktop’a ekle",
       "added": "Eklendi. Claude Desktop’tan çıkıp yeniden açın; Magnolia bağlayıcıları arasında görünür.",
       "noClaude": "Claude Desktop bu bilgisayarda yüklü değil.",
@@ -2192,6 +2173,8 @@
       "addFailed": "Magnolia, Claude Desktop’ın ayarlarını değiştiremedi ({{detail}}).",
       "otherApps": "Diğer uygulamalar",
       "otherAppsText": "Başka bir uygulamanın MCP sunucusu ayarlarına şunu ekleyin:"
-    }
+    },
+    "addedBy": "[{{app}} tarafından {{date}} {{time}} tarihinde eklendi]",
+    "codedWithAi": "Yapay zekâ yardımıyla kodlandı"
   }
 }

@@ -19,13 +19,15 @@ import { approve, deny, withDependents, withRequirements } from '../../utils/ai/
 import { documentText } from '../../utils/ai/tools'
 import { buildCellText } from '../../utils/survey/cell-text'
 import { usePreferencesStore } from '../../stores/preferences-store'
-import { PREFERENCES_TAB_ID } from '../../utils/tab-ids'
+import { AI_REVIEW_TAB_ID, PREFERENCES_TAB_ID } from '../../utils/tab-ids'
 import { requestPreferencesCategory } from '../Preferences/PreferencesWindow'
 import type { Code, SurveyFormatData } from '../../models/types'
 import { Icon, faSparkles, faCheck, faXmark, faPlus } from '../Icon'
 import { SegmentedControl } from '../Analysis/SegmentedControl'
+import { APPROVE_KEY, REJECT_KEY, reviewInDocument, useReviewKeyCaps } from './AiReviewBar'
 import { announce } from '../../utils/keyboard-access'
 import { PALETTE_ICON_CLASS } from '../../utils/icon-tint'
+import { highlightStyle } from '../../utils/code-highlight'
 
 type Filter = 'pending' | 'approved' | 'denied'
 type ReviewView = 'focused' | 'list'
@@ -183,9 +185,13 @@ function Context({ sourceGuid, start, end, cell, color }: { sourceGuid: string; 
       {/* The passage: tinted and underlined in its code's colour, so it
           stands out from the text around it. */}
       <mark style={{
-        background: `color-mix(in srgb, ${color ?? 'var(--accent)'} 22%, transparent)`,
+        ...(color && /^#[0-9a-f]{6}$/i.test(color)
+          // A highlighter stroke, as in the documents (code-highlight.ts).
+          // backgroundColor: a <mark> is yellow unless told otherwise.
+          ? { ...highlightStyle([color], 0.22), backgroundColor: 'transparent', borderBottom: undefined, paddingBottom: undefined }
+          : { background: `color-mix(in srgb, ${color ?? 'var(--accent)'} 22%, transparent)`, borderRadius: 2 }),
         boxShadow: `inset 0 -2px 0 ${color ?? 'var(--accent)'}`,
-        color: 'var(--text-primary)', fontWeight: 500, borderRadius: 2, padding: '1px 0'
+        color: 'var(--text-primary)', fontWeight: 500, padding: '1px 0'
       }}>{passage}</mark>
       <span style={{ color: 'var(--text-secondary)' }}>{after}{end + 120 < chars.length ? '…' : ''}</span>
     </blockquote>
@@ -347,12 +353,13 @@ const AROUND = 3
 /**
  * The proposals to review, one at a time: the current one in the middle,
  * in full, and those either side faint, so that moving reads as scrolling
- * through cards. ↑ ↓ (or the wheel) move; R or Enter approves, E or Delete
+ * through cards. ↑ ↓ (or the wheel) move; W or Enter approves, Q or Delete
  * rejects, and the next one moves up. A listbox whose one option is the
  * current proposal; the buttons are beneath it (not inside an option).
  */
 function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove: (id: string) => void; onReject: (id: string) => void }) {
   const { t } = useTranslation()
+  const caps = useReviewKeyCaps()
   const [index, setIndex] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const n = items.length
@@ -383,7 +390,9 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
     cancelAnimationFrame(frame.current)
     frame.current = requestAnimationFrame(() => {
       const box = ref.current
-      if (!box) return
+      // Hidden (another tab is showing): it has no height, and would take
+      // the first card for the current one.
+      if (!box || box.clientHeight === 0) return
       const mid = box.scrollTop + box.clientHeight / 2
       let nearest = 0
       let best = Infinity
@@ -404,7 +413,11 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
   useLayoutEffect(() => {
     const box = ref.current
     if (!box) return
-    const size = () => { setPad(Math.max(0, box.clientHeight / 2 - 80)); follow() }
+    const size = () => {
+      if (box.clientHeight === 0) return // hidden: keep the place
+      setPad(Math.max(0, box.clientHeight / 2 - 80))
+      follow()
+    }
     size()
     const ro = new ResizeObserver(size)
     ro.observe(box)
@@ -413,6 +426,20 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
     // Once, on showing: follow reads the list as it is each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Back on this tab (from a document, say): the keyboard is the list's
+  // again, and the current card is in the middle.
+  const shownTab = useDocumentStore((st) => st.viewedDocumentGuid === AI_REVIEW_TAB_ID)
+  useEffect(() => {
+    if (!shownTab) return
+    const timer = setTimeout(() => {
+      bring(Math.min(index, n - 1), false)
+      follow()
+      ref.current?.focus({ preventScroll: true })
+    })
+    return () => clearTimeout(timer)
+    // Only when the tab is shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownTab])
   // After a decision the list is shorter: the next one takes the place.
   useLayoutEffect(() => {
     bring(Math.min(index, n - 1), false)
@@ -439,6 +466,8 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
     const k = e.key
     if (k === 'ArrowUp') go(at - 1)
     else if (k === 'ArrowDown') go(at + 1)
+    // → opens the current coding in its document (← there comes back).
+    else if (k === 'ArrowRight' && current && (current.change.type === 'addCoding' || current.change.type === 'removeCoding')) reviewInDocument(current)
     else if (k === 'Home') go(0)
     else if (k === 'End') go(n - 1)
     else if (k === 'PageUp') go(at - AROUND)
@@ -446,20 +475,20 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
     // Approve and reject by two keys beside each other for the left hand
     // (R and E, by position, so the same keys on any layout), the other
     // hand on the arrows; or Enter and Delete.
-    else if (k === 'Enter' || e.code === 'KeyR') decide(true)
-    else if (k === 'Delete' || k === 'Backspace' || e.code === 'KeyE') decide(false)
+    else if (k === 'Enter' || e.code === APPROVE_KEY) decide(true)
+    else if (k === 'Delete' || k === 'Backspace' || e.code === REJECT_KEY) decide(false)
     else return
     e.preventDefault()
   }
 
-  const kbd: React.CSSProperties = { fontFamily: 'inherit', fontSize: 10.5, padding: '0 5px', marginInlineStart: 6, borderRadius: 4, border: '1px solid currentColor', opacity: 0.85 }
+  const kbd: React.CSSProperties = { fontFamily: 'inherit', fontSize: 10.5, lineHeight: '15px', padding: '0 5px', marginInlineStart: 2, borderRadius: 4, border: '1px solid currentColor', opacity: 0.85 }
   const c = current?.change
 
   return (
     <div
       // A click anywhere here (a card, the space beside it, a button) leaves
       // the keyboard with the list: on macOS a click doesn't move it, so
-      // E and R would go elsewhere.
+      // Q and W would go elsewhere.
       onMouseDown={() => setTimeout(() => ref.current?.focus({ preventScroll: true }))}
       style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 12 }}
     >
@@ -494,12 +523,12 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
         <span>{t('ai.review.keysMove')}</span>
         <span style={{ flex: 1 }} />
         {c?.type === 'addCoding' && (
-          <button type="button" className="secondary" onClick={() => useDocumentStore.getState().viewDocumentAt(c.sourceGuid, c.start, c.end)}>{t('ai.review.showInDocument')}</button>
+          <button type="button" className="secondary" onClick={() => reviewInDocument(current)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{t('ai.review.showInDocument')}<kbd style={kbd}>→</kbd></button>
         )}
         {pending && (
           <>
-            <button type="button" className="secondary" onClick={() => decide(false)}>{t('ai.review.deny')}<kbd style={kbd}>{t('ai.review.keyReject')}</kbd></button>
-            <button type="button" onClick={() => decide(true)}>{t('ai.review.approve')}<kbd style={kbd}>{t('ai.review.keyApprove')}</kbd></button>
+            <button type="button" className="secondary" onClick={() => decide(false)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{t('ai.review.deny')}<kbd style={kbd}>{caps.reject}</kbd></button>
+            <button type="button" onClick={() => decide(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{t('ai.review.approve')}<kbd style={kbd}>{caps.approve}</kbd></button>
           </>
         )}
       </div>
@@ -511,8 +540,9 @@ function Barrel({ items, onApprove, onReject }: { items: AiProposal[]; onApprove
  *  opens to show the passage and the reason. */
 function PendingList({ items, onApprove, onReject }: { items: AiProposal[]; onApprove: (id: string) => void; onReject: (id: string) => void }) {
   const { t } = useTranslation()
-  // The highlighted row, moved by ↑ ↓ (as in Focused): R or Enter approves
-  // it, E or Delete rejects it, Space opens or closes it.
+  const caps = useReviewKeyCaps()
+  // The highlighted row, moved by ↑ ↓ (as in Focused): W or Enter approves
+  // it, Q or Delete rejects it, Space opens or closes it.
   const [active, setActive] = useState(0)
   const [openId, setOpenId] = useState<string | null>(null)
   const ref = useRef<HTMLUListElement>(null)
@@ -535,37 +565,64 @@ function PendingList({ items, onApprove, onReject }: { items: AiProposal[]; onAp
     const k = e.key
     if (k === 'ArrowUp') show(at - 1)
     else if (k === 'ArrowDown') show(at + 1)
+    // → opens the row's coding in its document (← there comes back).
+    else if (k === 'ArrowRight' && p && (p.change.type === 'addCoding' || p.change.type === 'removeCoding')) reviewInDocument(p)
     else if (k === 'Home') show(0)
     else if (k === 'End') show(n - 1)
-    else if (p && (k === 'Enter' || e.code === 'KeyR')) onApprove(p.id)
-    else if (p && (k === 'Delete' || k === 'Backspace' || e.code === 'KeyE')) onReject(p.id)
+    else if (p && (k === 'Enter' || e.code === APPROVE_KEY)) onApprove(p.id)
+    else if (p && (k === 'Delete' || k === 'Backspace' || e.code === REJECT_KEY)) onReject(p.id)
     else if (p && k === ' ') setOpenId((id) => (id === p.id ? null : p.id))
     else return
     e.preventDefault()
   }
-  useEffect(() => { ref.current?.focus() }, [])
-  // The colour behind the list (the theme's), for its pinned key row, so
-  // rows don't show through it as they scroll under.
-  const [behind, setBehind] = useState('transparent')
-  const theme = usePreferencesStore((st) => st.theme)
-  useLayoutEffect(() => {
-    for (let el = ref.current?.parentElement; el; el = el.parentElement) {
-      const bg = getComputedStyle(el).backgroundColor
-      if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) { setBehind(bg); return }
-    }
-  }, [theme])
+  // A row just opened is brought into view, whole (its top first if it's
+  // taller than the list), as Focused keeps its current card in view.
+  useEffect(() => {
+    if (!openId) return
+    const frame = requestAnimationFrame(() => {
+      const box = ref.current
+      const li = box?.querySelector<HTMLElement>(`li[data-proposal="${CSS.escape(openId)}"]`)
+      if (!box || !li) return
+      const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      const top = li.offsetTop - box.offsetTop
+      const bottom = top + li.offsetHeight
+      // Below the pinned row of keys, not under it.
+      const keys = box.querySelector<HTMLElement>(':scope > li[aria-hidden]')?.offsetHeight ?? 0
+      if (li.offsetHeight > box.clientHeight - keys || top - keys < box.scrollTop) box.scrollTo({ top: top - keys - 4, behavior: smooth })
+      else if (bottom > box.scrollTop + box.clientHeight) box.scrollTo({ top: bottom - box.clientHeight + 4, behavior: smooth })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [openId])
+  // On showing, and back on this tab (from a document, say): the keyboard
+  // is the list's.
+  const shownTab = useDocumentStore((st) => st.viewedDocumentGuid === AI_REVIEW_TAB_ID)
+  const lastScroll = useRef(0)
+  useEffect(() => {
+    if (!shownTab) return
+    const timer = setTimeout(() => {
+      const el = ref.current
+      if (!el) return
+      // Where it was (a hidden list loses its place), and the highlighted
+      // row in view.
+      el.scrollTop = lastScroll.current
+      el.focus({ preventScroll: true })
+      el.querySelector<HTMLElement>('li[data-active]')?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => clearTimeout(timer)
+  }, [shownTab])
 
   return (
     <>
       {/* Above the list, so it's seen however long the list is. */}
       <p style={{ margin: '12px 0 0', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-        {t('ai.review.keysList', { approve: t('ai.review.keyApprove'), reject: t('ai.review.keyReject') })}
+        {t('ai.review.keysList')}
       </p>
       <ul
         ref={ref}
         tabIndex={0}
         aria-label={t('ai.review.listLabel')}
         onKeyDown={onKeyDown}
+        onScroll={(e) => { if (e.currentTarget.clientHeight > 0) lastScroll.current = e.currentTarget.scrollTop }}
         // A click on a row or its buttons leaves the keyboard with the list
         // (on macOS a click doesn't move it), and selects that row.
         onMouseDown={(e) => {
@@ -578,9 +635,14 @@ function PendingList({ items, onApprove, onReject }: { items: AiProposal[]; onAp
         style={listGrid}
       >
         {/* The keys, over the buttons they press (as on Focused's). */}
-        <li aria-hidden style={{ ...row, position: 'sticky', top: -4, zIndex: 1, padding: '0 13px 0 17px', background: behind }}>
+        {/* The pinned key row is painted the panel's own colour (every theme's
+            .panel is var(--bg-panel)), so rows don't show through it as they
+            scroll under, and it changes with the theme as the panel does.
+            It used to copy the colour from the page in script, which could
+            lag a theme change: a white bar in High Contrast on macOS. */}
+        <li aria-hidden style={{ ...row, position: 'sticky', top: -4, zIndex: 1, padding: '0 13px 0 17px', background: 'var(--bg-panel)' }}>
           <span style={{ gridColumn: 5, display: 'flex', gap: 6 }}>
-            {[t('ai.review.keyReject'), t('ai.review.keyApprove')].map((k) => (
+            {[caps.reject, caps.approve].map((k) => (
               <span key={k} style={{ width: 26, display: 'grid', placeItems: 'center' }}>
                 <kbd style={{ fontFamily: 'inherit', fontSize: 10.5, padding: '0 5px', borderRadius: 4, border: '1px solid currentColor', color: 'var(--text-secondary)' }}>{k}</kbd>
               </span>
@@ -596,7 +658,13 @@ function PendingList({ items, onApprove, onReject }: { items: AiProposal[]; onAp
               leaving={leaving}
               active={!leaving && i === at}
               open={openId === p.id}
-              onToggle={() => { setActive(i); setOpenId((id) => (id === p.id ? null : p.id)) }}
+              // A coding opens in its document, to decide there; a code (no
+              // passage) opens its details here.
+              onToggle={() => {
+                setActive(i)
+                if (p.change.type === 'addCoding' || p.change.type === 'removeCoding') reviewInDocument(p)
+                else setOpenId((id) => (id === p.id ? null : p.id))
+              }}
               onApprove={() => onApprove(p.id)}
               onReject={() => onReject(p.id)}
             />
@@ -618,7 +686,11 @@ const listGrid: React.CSSProperties = {
   // squeeze the code and passage to nothing), and those two never
   // collapse.
   display: 'grid', gridTemplateColumns: 'max-content minmax(180px, 1.4fr) minmax(170px, 1.15fr) fit-content(130px) max-content',
-  columnGap: 16, rowGap: 8, alignContent: 'start'
+  columnGap: 16, rowGap: 8, alignContent: 'start',
+  // Each row as tall as what it holds: in a list that scrolls, rows were
+  // otherwise held at their minimum, and an opened row's details spilled
+  // over the rows below.
+  gridAutoRows: 'max-content'
 }
 const row: React.CSSProperties = { gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'subgrid', alignItems: 'center' }
 const cell: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -693,17 +765,19 @@ function PendingLine({ p, leaving, active, open, onToggle, onApprove, onReject }
           <Icon icon={faCheck} style={{ width: 13, height: 13, color: '#fff' }} />
         </button>
       </span>
-      <div className={open ? 'ai-barrel-details' : 'ai-barrel-details closed'} style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateRows: open ? '1fr' : '0fr' }}>
-        <div style={{ overflow: 'hidden', minHeight: 0, paddingBottom: open ? 4 : 0 }}>
+      {/* Its details, when opened: shown in full (the row grows, and those
+          below move down), fading in. */}
+      {open && (
+        <div className="ai-row-details" style={{ gridColumn: '1 / -1', minWidth: 0, paddingBottom: 4 }}>
           {c.type === 'addCoding' && <Context sourceGuid={c.sourceGuid} start={c.start} end={c.end} cell={c.surveyCell} color={s.color} />}
           {c.type === 'removeCoding' && sel && <Context sourceGuid={c.sourceGuid} start={sel.startPosition} end={sel.endPosition} cell={sel.surveyCell} color={s.color} />}
           {(c.type === 'newCode' || c.type === 'editCode') && s.text && <p style={{ margin: '8px 0 0', fontSize: 12.5, lineHeight: 1.55 }}>{s.text}</p>}
           {p.reason && <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t('ai.review.reason', { reason: p.reason })}</p>}
           {c.type === 'addCoding' && (
-            <button type="button" onClick={() => useDocumentStore.getState().viewDocumentAt(c.sourceGuid, c.start, c.end)} style={{ marginTop: 6, padding: 0, border: 'none', background: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 11.5 }}>{t('ai.review.showInDocument')}</button>
+            <button type="button" onClick={() => reviewInDocument(p)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: 0, border: 'none', background: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 11.5 }}>{t('ai.review.showInDocument')}<kbd style={{ fontFamily: 'inherit', fontSize: 10, lineHeight: '14px', padding: '0 4px', borderRadius: 4, border: '1px solid currentColor' }}>→</kbd></button>
           )}
         </div>
-      </div>
+      )}
     </li>
   )
 }
@@ -785,10 +859,10 @@ function BarrelItem({ p, current, position, onClick }: { p: AiProposal; current:
       aria-hidden={current ? undefined : true}
       data-current={current ? '' : undefined}
       data-proposal={p.id}
-      onClick={current ? undefined : onClick}
+      onClick={current ? (c.type === 'addCoding' || c.type === 'removeCoding' ? () => reviewInDocument(p) : undefined) : onClick}
       className="ai-barrel-item"
       style={{
-        flexShrink: 0, width: '100%', maxWidth: 760, boxSizing: 'border-box', borderRadius: 12, background: 'var(--bg-panel)', cursor: current ? 'default' : 'pointer',
+        flexShrink: 0, width: '100%', maxWidth: 760, boxSizing: 'border-box', borderRadius: 12, background: 'var(--bg-panel)', cursor: current && c.type !== 'addCoding' && c.type !== 'removeCoding' ? 'default' : 'pointer',
         padding: '14px 18px',
         border: `1px solid ${s.isNew ? 'color-mix(in srgb, var(--rb-gold) 60%, var(--border-color))' : 'var(--border-color)'}`,
         boxShadow: current ? '0 6px 24px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)' : 'none'

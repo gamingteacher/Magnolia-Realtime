@@ -34,6 +34,17 @@ const ENDPOINT_FILE: &str = "mcp.json";
 /// How long a call may take (a long document read, or a busy window).
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The most a call may send. Any program on this computer can connect,
+/// token or not, so what's read before the token is checked is capped:
+/// a call is a tool's name and its inputs, a few kilobytes at most.
+const MAX_REQUEST: u64 = 1 << 20;
+
+/// Connections served at once; more wait to be accepted. An AI app makes
+/// one call at a time per conversation, so this is plenty, and a program
+/// opening thousands of connections can't take Magnolia's memory or
+/// threads with it.
+const MAX_CONNECTIONS: usize = 16;
+
 const INSTRUCTIONS: &str = "Magnolia is a program for qualitative data analysis; these tools work on the project open in it. \
 Read with list_documents and list_codes first, then read_document, search_text and coded_passages, reading only what a question needs. \
 References (D1 for a document, C1 a code, P1 a passage, N1 a proposed code) belong to the project and mean the same thing in every call. \
@@ -97,17 +108,35 @@ pub fn set_enabled(app: &AppHandle, on: bool) {
     let tok = token;
     let task = tauri::async_runtime::spawn(async move {
         let Ok(server) = tokio::net::TcpListener::from_std(std_listener) else { return };
+        let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
         loop {
+            // Wait for a free slot before taking the next connection.
+            let Ok(slot) = slots.clone().acquire_owned().await else { return };
             let Ok((sock, peer)) = server.accept().await else { continue };
             if !peer.ip().is_loopback() {
                 continue;
             }
             let app = app.clone();
             let tok = tok.clone();
-            tauri::async_runtime::spawn(async move { serve(app, sock, &tok).await });
+            tauri::async_runtime::spawn(async move {
+                serve(app, sock, &tok).await;
+                drop(slot);
+            });
         }
     });
     *l = Some(Listener { task });
+}
+
+/// Magnolia is quitting: stop listening, and remove `mcp.json` — but only
+/// if this Magnolia wrote it (it was listening), so a second copy, such as
+/// an automated run, doesn't take away the address of the one the user
+/// has open.
+pub fn stop_listening() {
+    let mut l = listener().lock().unwrap();
+    if let Some(old) = l.take() {
+        old.task.abort();
+        let _ = std::fs::remove_file(endpoint_path());
+    }
 }
 
 fn write_endpoint(port: u16, token: &str) -> std::io::Result<()> {
@@ -131,13 +160,20 @@ fn write_endpoint(port: u16, token: &str) -> std::io::Result<()> {
 /// One connection: one call, one answer (each a line of JSON).
 async fn serve(app: AppHandle, sock: tokio::net::TcpStream, token: &str) {
     let (read, mut write) = sock.into_split();
-    let mut lines = tokio::io::BufReader::new(read).lines();
-    let Ok(Ok(Some(line))) = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await else { return };
+    let Some(line) = read_request(read).await else { return };
     let reply = match serde_json::from_str::<Value>(&line) {
         Ok(req) if same(req["token"].as_str().unwrap_or(""), token) => call_window(&app, req).await,
         _ => json!({ "content": "Refused.", "isError": true }),
     };
     let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
+}
+
+/// The call: one line, of at most `MAX_REQUEST` bytes, within 10 seconds.
+/// A longer one is cut off there, so doesn't parse and is refused.
+async fn read_request(read: impl tokio::io::AsyncRead + Unpin) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let mut lines = tokio::io::BufReader::new(read.take(MAX_REQUEST)).lines();
+    tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await.ok()?.ok()?
 }
 
 /// Comparing the token, in time that doesn't depend on where it differs.
@@ -185,6 +221,14 @@ pub async fn mcp_set_enabled(app: AppHandle, enabled: bool) {
 
 /// The command an AI app runs to start the connector.
 fn connector_command() -> Result<String, String> {
+    // Run from an AppImage, this executable lives in a temporary mount
+    // (/tmp/.mount_…) that goes when Magnolia quits, so an AI app given
+    // that path couldn't start the connector after a restart. The AppImage
+    // itself stays put, and runs the same executable with `--mcp`.
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| std::path::Path::new(p).is_file()) {
+        return Ok(appimage.to_string_lossy().into_owned());
+    }
     std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
 }
 
@@ -199,9 +243,53 @@ fn claude_desktop_config() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     return dirs::home_dir().map(|h| h.join("Library/Application Support/Claude/claude_desktop_config.json"));
     #[cfg(target_os = "windows")]
-    return dirs::config_dir().map(|d| d.join("Claude").join("claude_desktop_config.json"));
+    return windows_claude_config(dirs::data_local_dir().as_deref(), dirs::config_dir().as_deref());
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return None;
+}
+
+/// Claude Desktop's settings file on Windows, given %LOCALAPPDATA% and
+/// %APPDATA%. Three places, newest first:
+///
+/// 1. `%LOCALAPPDATA%\Claude-Data\claude_<publisher id>`, where Claude
+///    Desktop now keeps the data for this Windows account, its settings
+///    among them. It's installed as an MSIX package but keeps its data
+///    outside the package container, and the folder's own README.txt says
+///    so.
+/// 2. The container's own redirected AppData, under
+///    `%LOCALAPPDATA%\Packages\Claude_<publisher id>\LocalCache`, which
+///    is where a Claude that hasn't moved its data out yet reads them.
+///    One that has leaves a `.user-data-left…` marker there, and the
+///    settings left in it are stale — hence the order.
+/// 3. `%APPDATA%\Claude`, from the installer before the package.
+///
+/// Only an existing folder is returned, so a Claude that hasn't written
+/// its settings yet still gets them written where it will read them.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn windows_claude_config(local: Option<&std::path::Path>, roaming: Option<&std::path::Path>) -> Option<PathBuf> {
+    let data = local.and_then(|l| claude_dir_under(l.join("Claude-Data"), |p| p));
+    let packaged =
+        || local.and_then(|l| claude_dir_under(l.join("Packages"), |p| p.join("LocalCache").join("Roaming").join("Claude")));
+    let older = || roaming.map(|r| r.join("Claude")).filter(|d| d.is_dir());
+    let dir = data.or_else(packaged).or_else(older)?;
+    Some(dir.join("claude_desktop_config.json"))
+}
+
+/// Claude Desktop's folder under `parent` — one named for its package, so
+/// `claude_<publisher id>` — as `inside` places it, if it exists. Sorted,
+/// so that an account with more than one doesn't get a different answer
+/// each time depending on how the file system lists them.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn claude_dir_under(parent: PathBuf, inside: impl Fn(PathBuf) -> PathBuf) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(parent)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().to_ascii_lowercase().starts_with("claude_"))
+        .map(|e| inside(e.path()))
+        .filter(|d| d.is_dir())
+        .collect();
+    dirs.sort();
+    dirs.into_iter().next()
 }
 
 /// Add Magnolia to Claude Desktop's settings (keeping everything else in
@@ -322,16 +410,22 @@ fn forward(session: &str, client: &str, name: &str, input: &Value) -> Value {
         return not_running;
     };
     let Some(port) = endpoint["port"].as_u64() else { return not_running };
-    let Ok(mut sock) = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port as u16).into(), Duration::from_secs(3)) else {
+    // A port that can't be one, or nothing listening there: an mcp.json
+    // left by a Magnolia that didn't quit cleanly.
+    let Ok(port) = u16::try_from(port) else { return not_running };
+    let Ok(mut sock) = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(3)) else {
         return not_running;
     };
     let _ = sock.set_read_timeout(Some(CALL_TIMEOUT + Duration::from_secs(5)));
+    let _ = sock.set_write_timeout(Some(Duration::from_secs(10)));
     let req = json!({ "token": endpoint["token"], "session": session, "client": client, "name": name, "input": input });
     if writeln!(sock, "{req}").is_err() {
         return not_running;
     }
+    // From a stale file, some other program may have the port now: read no
+    // more than an answer could be.
     let mut line = String::new();
-    if BufReader::new(sock).read_line(&mut line).is_err() || line.trim().is_empty() {
+    if BufReader::new(std::io::Read::take(sock, 64 << 20)).read_line(&mut line).is_err() || line.trim().is_empty() {
         return json!({ "content": "Magnolia didn't answer.", "isError": true });
     }
     serde_json::from_str(&line).unwrap_or_else(|_| json!({ "content": "Magnolia's answer couldn't be read.", "isError": true }))
@@ -389,6 +483,64 @@ mod tests {
         assert_eq!(reply["result"]["isError"], true);
         assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("Preferences"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_call_is_read_only_up_to_the_cap() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        rt.block_on(async {
+            let call = b"{\"token\":\"t\"}\nmore".to_vec();
+            assert_eq!(read_request(&call[..]).await.as_deref(), Some("{\"token\":\"t\"}"));
+            // A line longer than the cap is cut off at it, so never parses.
+            let flood = vec![b'x'; MAX_REQUEST as usize + 10];
+            let line = read_request(&flood[..]).await.unwrap();
+            assert_eq!(line.len() as u64, MAX_REQUEST);
+        });
+    }
+
+    #[test]
+    fn claude_desktop_settings_on_windows_are_found_where_claude_keeps_its_data() {
+        let root = std::env::temp_dir().join(format!("magnolia-claude-{}", uuid::Uuid::new_v4()));
+        let local = root.join("Local");
+        let roaming = root.join("Roaming");
+        let file = |d: &std::path::Path| d.join("claude_desktop_config.json");
+
+        // None of the three: no Claude Desktop.
+        assert_eq!(windows_claude_config(Some(&local), Some(&roaming)), None);
+
+        // The installer-before-the-package's folder only.
+        let old = roaming.join("Claude");
+        std::fs::create_dir_all(&old).unwrap();
+        assert_eq!(windows_claude_config(Some(&local), Some(&roaming)), Some(file(&old)));
+
+        // Another app's package, and Claude's without the redirected
+        // AppData's Claude folder in it yet, aren't it.
+        std::fs::create_dir_all(local.join("Packages").join("Microsoft.Something_8wekyb3d8bbwe")).unwrap();
+        std::fs::create_dir_all(local.join("Packages").join("Claude_pzs8sxrjxfjjc").join("LocalCache")).unwrap();
+        assert_eq!(windows_claude_config(Some(&local), Some(&roaming)), Some(file(&old)));
+
+        // The package container's redirected AppData comes before it.
+        let packaged = local.join("Packages").join("Claude_pzs8sxrjxfjjc").join("LocalCache").join("Roaming").join("Claude");
+        std::fs::create_dir_all(&packaged).unwrap();
+        assert_eq!(windows_claude_config(Some(&local), Some(&roaming)), Some(file(&packaged)));
+        assert_eq!(windows_claude_config(Some(&local), None), Some(file(&packaged)));
+
+        // Claude-Data, where Claude now keeps this account's settings,
+        // comes before both — even with no settings written there yet,
+        // which is where it will read them. Its README.txt isn't a folder
+        // and so isn't mistaken for one.
+        let data = local.join("Claude-Data").join("claude_pzs8sxrjxfjjc");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(local.join("Claude-Data").join("README.txt"), "Do not delete.").unwrap();
+        assert_eq!(windows_claude_config(Some(&local), Some(&roaming)), Some(file(&data)));
+        assert_eq!(windows_claude_config(Some(&local), None), Some(file(&data)));
+
+        // Without %LOCALAPPDATA% there's only the older folder, and
+        // without either there's nothing.
+        assert_eq!(windows_claude_config(None, Some(&roaming)), Some(file(&old)));
+        assert_eq!(windows_claude_config(None, None), None);
+
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -64,6 +64,7 @@
       "copy": "Kopiér",
       "paste": "Indsæt",
       "selectAll": "Vælg alt",
+      "fullScreen": "Fuld skærm",
       "codes": "Koder",
       "newCode": "Ny kode",
       "codebook": "Kodebog",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "{{name}} har nu kontrollen over projektet",
       "openAnyway": "Åbn alligevel",
       "closeAnyway": "Luk alligevel",
+      "replaceTitle": "„{{name}}“ findes allerede. Vil du erstatte den?",
+      "replaceMessage": "Der findes allerede en fil med samme navn i „{{folder}}“. Hvis du erstatter den, overskrives dens nuværende indhold.",
+      "replace": "Erstat",
       "cancel": "Annuller"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Projektet kunne ikke åbnes: {{detail}}",
       "qdpxNoProject": "Ugyldig QDPX-fil: project.qde mangler",
       "qdpxUnreadableProject": "Ugyldig QDPX-fil: project.qde kan ikke læses",
+      "qdpxTextTooLarge": "Projektet indeholder mere tekst ét sted („{{entry}}“), end Magnolia kan åbne: over 512 MB. Intet i projektet er ændret.",
       "invalidProjectXml": "Ugyldig projekt-XML: {{detail}}",
       "notAProject": "Ugyldig projekt-XML: rodelementet er ikke <Project>",
       "invalidCodebookXml": "Ugyldig kodebogs-XML: {{detail}}",
@@ -192,13 +197,16 @@
         "noText_other": "Nægter at overskrive »{{file}}«: projektet har {{count}} dokumenter, men ingen af deres tekst er indlæst. Det betyder som regel, at projektet ikke blev åbnet helt, og at gemme nu ville slette dokumenternes tekst. Åbn projektet igen, og gendan det fra en sikkerhedskopi, hvis problemet fortsætter.",
         "missingFiles_one": "Nægter at gemme »{{file}}«: indholdet af {{count}} importeret dokument blev ikke fundet ({{names}}). Det var ikke i hukommelsen, den midlertidige cache eller den eksisterende projektfil, så at gemme nu ville gemme det tomt. Importér dokumentet igen, og prøv igen.",
         "missingFiles_other": "Nægter at gemme »{{file}}«: indholdet af {{count}} importerede dokumenter blev ikke fundet ({{names}}). De var ikke i hukommelsen, den midlertidige cache eller den eksisterende projektfil, så at gemme nu ville gemme dem tomme. Importér dokumenterne igen, og prøv igen.",
-        "newerFormat": "»{{file}}« er gemt med en nyere version af Magnolia ({{savedBy}}). Denne version kan vise det, men ikke gemme det, så intet af det, den nyere version har tilføjet, går tabt. Opdater Magnolia for at arbejde med dette projekt."
+        "newerFormat": "»{{file}}« er gemt med en nyere version af Magnolia ({{savedBy}}). Denne version kan vise det, men ikke gemme det, så intet af det, den nyere version har tilføjet, går tabt. Opdater Magnolia for at arbejde med dette projekt.",
+        "badGuid": "Nægter at gemme »{{file}}«: dokumentet »{{name}}« har et id ({{guid}}), der mangler, er ugyldigt eller deles med et andet dokument, så det kan ikke gemmes sikkert. Åbn projektet igen, og prøv igen.",
+        "badExtension": "Nægter at gemme »{{file}}«: dokumentet »{{name}}« har en filtype (»{{ext}}«), der ikke kan gemmes sikkert. Åbn projektet igen, og prøv igen."
       },
       "typesetFailed": "Magnolia kunne ikke sætte dokumentet op som sider. Prøv at gemme det igen i det program, det kom fra, eller gem det som PDF, og importér den.",
       "save": {
         "noPermission": "Magnolia har ikke tilladelse til at ændre projektfilen eller den mappe, den ligger i. Kontrollér, at mappen ikke er låst eller skrivebeskyttet, eller gem en kopi et andet sted.",
         "diskFull": "Der er ikke nok ledig plads på disken. Frigør noget plads, og prøv igen.",
-        "notFound": "Projektets mappe kan ikke findes. Den er måske flyttet eller omdøbt, eller ligger på en disk, der ikke er tilsluttet."
+        "notFound": "Projektets mappe kan ikke findes. Den er måske flyttet eller omdøbt, eller ligger på en disk, der ikke er tilsluttet.",
+        "invalidXml": "Magnolia kunne ikke skrive projektet korrekt ({{detail}}), så »{{file}}« blev ikke ændret. Rapportér venligst problemet."
       },
       "caseCategory": "Case",
       "documentDescription": "Beskrivelse af {{name}}",
@@ -288,8 +296,6 @@
     "mergeTitle": "Flet et andet projekt ind i dette",
     "preferences": "Indstillinger",
     "updateAvailableTitle": "En ny version er tilgængelig – åbn Indstillinger → Opdateringer",
-    "openPreferences": "Åbn Indstillinger",
-    "openPreferencesUpdate": "Åbn Indstillinger – opdatering tilgængelig",
     "codebook": "Kodebog",
     "logbook": "Logbog",
     "memos": "Memoer",
@@ -303,15 +309,8 @@
     "manualDescription": "Åbn Magnolias brugervejledning i din browser.",
     "licence": "Licens",
     "licenceAttributions": "Licens og kreditering",
-    "licenceDescription": "Magnolias licens (EUPL-1.2) og kreditering for medfølgende biblioteker.",
     "donate": "Donér",
     "donateDescription": "Magnolia er gratis at bruge, men det koster mig penge at lave det. Hvis du har gavn af det, så overvej at donere for at dække mine omkostninger.",
-    "help": "Hjælp",
-    "analyse": "Analysér",
-    "analysisTools": "Analyseværktøjer",
-    "studio": "Studie",
-    "studioTitle": "Vis eller skjul arbejdsområdets paneler",
-    "panels": "Paneler",
     "locked": "Låst",
     "lockedTitle": "{{name}} har arbejdet i filen siden {{time}} – du har ikke kontrollen. Klik for at overtage.",
     "minimise": "Minimer",
@@ -398,7 +397,8 @@
     "saving": "Gemmer…",
     "clear": "Ryd",
     "discardChanges": "Kassér ændringer",
-    "createdOn": "Oprettet {{date}}"
+    "createdOn": "Oprettet {{date}}",
+    "exportFailed": "Filen kunne ikke eksporteres.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Fastgør igen",
@@ -761,7 +761,10 @@
     "unmute": "Slå lyden til",
     "volumeDown": "Skru ned",
     "volume": "Lydstyrke",
-    "volumeUp": "Skru op"
+    "volumeUp": "Skru op",
+    "cantPlay": "Denne optagelse kan ikke afspilles.",
+    "cantPlayLinux": "Magnolia afspiller optagelser med systemets GStreamer-codecs. Installer dem (i Debian og Ubuntu: gstreamer1.0-libav og gstreamer1.0-plugins-good), og åbn derefter dokumentet igen.",
+    "cantPlayAppImage": "AppImage kan kun afspille de formater, der følger med. Installeret fra .deb- eller .rpm-pakken bruger Magnolia i stedet systemets codecs, som du kan tilføje flere af."
   },
   "transcript": {
     "switchToCoding": "Skift til kodningstilstand",
@@ -919,8 +922,7 @@
     "alignLeft": "Venstrejustér",
     "alignCenter": "Centrér",
     "alignRight": "Højrejustér",
-    "fontColour": "Skriftfarve",
-    "size": "Størrelse"
+    "fontColour": "Skriftfarve"
   },
   "codebook": {
     "title": "Kodebog",
@@ -1328,10 +1330,6 @@
       "support": "Støt Magnolia",
       "aiAssistance": "AI-assistance"
     },
-    "toolbarStyle": {
-      "ribbon": "Bånd",
-      "icons": "Ikoner"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia mørk",
@@ -1341,9 +1339,6 @@
     "themeHeading": "Tema",
     "default": "(standard)",
     "interfaceScale": "Brugerfladens størrelse",
-    "toolbarStyleHeading": "Værktøjslinjens stil",
-    "colour": "Farve",
-    "colourful": "Farverig brugerflade",
     "yourName": "Dit navn",
     "yourNameText": "Med dit navn kan kolleger se dine ændringer i et projekt, når forskellige versioner flettes. Det gemmes i selve projektfilen, når du er den sidste, der har redigeret den.",
     "enterName": "Skriv dit navn",
@@ -1386,7 +1381,8 @@
     "supportText1": "Magnolia er fri og open source-software uden reklamer, abonnementer eller fastlåsning i skyen. Det udvikles og vedligeholdes uafhængigt. Hvis du har gavn af det i dit arbejde, hjælper sponsorering med at holde det gratis og finansierer nye funktioner, rettelser og løbende support.",
     "supportText2": "Du kan sponsorere månedligt eller give et engangsbidrag via GitHub Sponsors. Linket åbnes i din browser.",
     "createdBy": "Magnolia er skabt og vedligeholdes af dr. Cale Davis.",
-    "sponsorOnGithub": "Sponsorér Magnolia på GitHub"
+    "sponsorOnGithub": "Sponsorér Magnolia på GitHub",
+    "saveFailed": "Magnolia kunne ikke gemme dine indstillinger, så ændringen bevares ikke, næste gang Magnolia åbnes.\n\n{{detail}}"
   },
   "app": {
     "report": "Rapport",
@@ -1412,10 +1408,13 @@
     "noCodesInReport": "Koder kan ikke føjes til en rapport",
     "noQuotesInQuery": "Citater kan ikke føjes til en forespørgsel",
     "noAnalysesInQuery": "Analyser kan ikke føjes til en forespørgsel",
-    "projectInfo": "Projektoplysninger",
     "progressOf": "{{current}}/{{total}}",
     "dropToImport": "Slip for at importere",
-    "dropToImportHint": "Slip på en mappe i Dokumenter for at importere til den mappe"
+    "dropToImportHint": "Slip på en mappe i Dokumenter for at importere til den mappe",
+    "otherProjectWindow": "Det vindue hører til et projekt, der ikke længere er åbent, så det, du gjorde i det, er ikke sket her. Luk det, og åbn det igen fra dette projekt.",
+    "openFailed": "Magnolia kunne ikke åbne »{{name}}«: {{error}}",
+    "saveUntitledFirst": "»{{name}}« er ikke gemt endnu.\n\nVil du gemme det, før du fortsætter?",
+    "untitledNotSaved": "det er endnu ikke gemt som en fil"
   },
   "analysis": {
     "save": "Gem analyse",
@@ -1748,10 +1747,6 @@
     "exportSvg": "Eksportér som SVG",
     "fileName": "relationskort",
     "addText": "Tilføj tekst – klik på lærredet for at placere teksten",
-    "togglePalette": "Vis/skjul paletten",
-    "popBack": "Fastgør i hovedvinduet igen",
-    "unsavedText": "Kortet har ændringer, der ikke er gemt. Hvad vil du gøre?",
-    "saveTitle": "Gem relationskort",
     "zoomOut": "Zoom ud",
     "zoomIn": "Zoom ind",
     "resetZoom": "Nulstil til 100 %",
@@ -1759,21 +1754,8 @@
     "map": "Kort",
     "openMemo": "Åbn tilknyttet memo",
     "untitledMemo": "Memo uden navn",
-    "none": "Ingen",
-    "filterPlaceholder": "Filtrer…",
-    "sectionDocuments": "Dokumenter ({{count}})",
-    "sectionSurveys": "Undersøgelser ({{count}})",
     "sectionRespondents": "Respondenter ({{count}})",
     "sectionQuestions": "Spørgsmål ({{count}})",
-    "cells": "Celler",
-    "sectionCodes": "Koder ({{count}})",
-    "sectionQueries": "Forespørgsler ({{count}})",
-    "sectionAnalyses": "Analyser ({{count}})",
-    "sectionMemos": "Memoer ({{count}})",
-    "project": "Projekt",
-    "unlinked": "Ikke forbundet",
-    "analysis": "Analyse",
-    "sectionQuotes": "Citater ({{count}})",
     "empty": "Tomt relationskort",
     "kind": {
       "document": "DOK",
@@ -1836,7 +1818,7 @@
   },
   "platform": {
     "altClickMac": "⌥-klik",
-    "altClick": "Alt-klik"
+    "shiftClick": "Skift-klik"
   },
   "codedPdf": {
     "fileName": "{{name}} (kodet)",
@@ -2176,15 +2158,14 @@
       "listLabel": "Foreslåede ændringer",
       "viewFocused": "Fokuseret",
       "viewList": "Liste",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ for at flytte",
-      "keysList": "↑ ↓ for at flytte · Mellemrum for at åbne eller lukke · {{approve}} eller Enter for at godkende · {{reject}} eller Delete for at afvise"
+      "keysList": "↑ ↓ for at flytte · → for at åbne i dokumentet · Mellemrum for at åbne eller lukke",
+      "back": "Tilbage til gennemgang"
     },
     "apps": {
-      "intro": "Med et Claude-abonnement kan du bruge Claude Desktop med Magnolia uden en API-nøgle: den læser det åbne projekt og foreslår ændringer, som du godkender eller afviser i Magnolia. Andre apps, der understøtter Model Context Protocol (MCP), virker også.",
       "allow": "Lad AI-apps på denne computer bruge Magnolia",
-      "howProjects": "Du bliver stadig spurgt først for hvert projekt, i projektets panel AI-assistance. Dér vises det, en app læser, og de ændringer, den foreslår, venter i fremviseren for AI-assistance. Appen sender det, den læser, til sin egen AI-tjeneste.",
       "addToClaude": "Føj Magnolia til Claude Desktop",
       "added": "Tilføjet. Afslut og genåbn Claude Desktop, så vises Magnolia under Connectors.",
       "noClaude": "Claude Desktop er ikke installeret på denne computer.",
@@ -2192,6 +2173,8 @@
       "addFailed": "Magnolia kunne ikke ændre Claude Desktops indstillinger ({{detail}}).",
       "otherApps": "Andre apps",
       "otherAppsText": "Tilføj dette i en anden apps indstillinger for MCP-servere:"
-    }
+    },
+    "addedBy": "[Tilføjet af {{app}} den {{date}} kl. {{time}}]",
+    "codedWithAi": "Kodet med AI-assistance"
   }
 }

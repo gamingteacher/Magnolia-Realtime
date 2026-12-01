@@ -6,6 +6,10 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useId } from 'react'
 import { useDocumentStore } from '../../stores/document-store'
 import { useCodeStore } from '../../stores/code-store'
+// A source's memos and quotes are filtered out of the stores' lists, a new
+// array each time; comparing them item by item keeps the coded view from
+// redrawing (and re-measuring) on every hover and caret move.
+import { useShallow } from 'zustand/react/shallow'
 import { useMemoStore } from '../../stores/memo-store'
 import { useQuoteStore } from '../../stores/quote-store'
 import { PdfPageRenderer } from './PdfPageRenderer'
@@ -120,8 +124,8 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
   const findCode = useCodeStore((s) => s.findCode)
   const addMemo = useMemoStore((s) => s.addMemo)
   const removeMemo = useMemoStore((s) => s.removeMemo)
-  const contentMemos = useMemoStore((s) => s.getContentMemosForSource(source.guid))
-  const sourceQuotes = useQuoteStore((s) => s.getQuotesForSource(source.guid))
+  const contentMemos = useMemoStore(useShallow((s) => s.getContentMemosForSource(source.guid)))
+  const sourceQuotes = useQuoteStore(useShallow((s) => s.getQuotesForSource(source.guid)))
   // The PDF's text (`content`, where its passages are) and the text pdf.js
   // draws can differ (utils/pdf-text-map.ts): this viewer works in drawn
   // positions, and converts to and from the PDF's text at its edges.
@@ -345,6 +349,11 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
   useEffect(() => {
     if (!pdfFilePath && !pdfBase64) return
     let cancelled = false
+    // pdf.js keeps each document (its bytes, fonts and page caches) in its
+    // worker until the document is destroyed, so this run destroys what it
+    // loaded when the viewer closes or the PDF changes; otherwise memory
+    // grows with every PDF viewed.
+    let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null
 
     const loadPdf = async () => {
       const pdfjsLib = await loadPdfjs()
@@ -359,16 +368,29 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
       }
       if (cancelled) return
 
-      const doc = await pdfjsLib.getDocument(pdfParams(bytes)).promise
-      if (!cancelled) {
-        pagesRenderedCount.current = 0
-        setAllPagesRendered(false)
-        setPdfDocument(doc)
-      }
+      const task = pdfjsLib.getDocument(pdfParams(bytes))
+      loadingTask = task
+      const doc = await task.promise
+      // If the viewer went away while this loaded, cleanup has already
+      // destroyed the task, and with it this document.
+      if (cancelled) return
+      pagesRenderedCount.current = 0
+      setAllPagesRendered(false)
+      setPdfDocument(doc)
     }
 
-    loadPdf().catch(console.error)
-    return () => { cancelled = true }
+    loadPdf().catch((err) => {
+      // Destroying a task mid-load rejects its promise; that's expected.
+      if (!cancelled) console.error(err)
+    })
+    return () => {
+      cancelled = true
+      // The pages stop drawing from this document before it goes.
+      // Destroying the loading task destroys its document too, loaded yet
+      // or not.
+      setPdfDocument(null)
+      if (loadingTask) void loadingTask.destroy()
+    }
   }, [pdfBase64, pdfFilePath])
 
   const applyCodingToRange = useCallback(
@@ -756,7 +778,7 @@ export function PdfDocumentViewer({ source, content, pane = 'primary', active = 
 
   // Cmd/Ctrl + wheel zoom. Native addEventListener with passive:false so
   // preventDefault() actually stops the page-level scroll. Mirrors
-  // RelationshipMap's wheel-zoom UX.
+  // the relationship map's wheel-zoom UX (MapCanvas).
   useEffect(() => {
     const el = scrollContainerRef.current
     if (!el) return

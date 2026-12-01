@@ -15,6 +15,7 @@ import { emit, emitTo } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { ByteSource, ImportedFile, ImportItem, ImportState, MagnoliaAPI, Project, Query, QueryGraphLayout, TextSource } from '../models/types'
+import type { WindowSender } from '../models/window-messages'
 import { base64ToBytes, extractPdfText } from './pdf-text'
 import { t } from '../i18n'
 import { withDocumentLanguage } from '../utils/document-language'
@@ -29,6 +30,17 @@ const platform: MagnoliaAPI['platform'] = /Mac/i.test(navigator.userAgent)
   : /Windows/i.test(navigator.userAgent)
     ? 'win32'
     : 'linux'
+
+/** Preferences that couldn't be saved (a full disk, a settings folder that
+ *  can't be written): tell the user, at most once a minute, since every
+ *  change saves and a failing disk fails them all. */
+let preferencesFailureShownAt = 0
+function reportPreferencesNotSaved(err: unknown): void {
+  console.error('Preferences not saved:', err)
+  if (Date.now() - preferencesFailureShownAt < 60_000) return
+  preferencesFailureShownAt = Date.now()
+  void invoke('show_message', { message: t('prefs.saveFailed', { detail: String(err) }), kind: 'warning' }).catch(() => {})
+}
 
 // The open project's .qdpx, forwarded with every binary read so resolution
 // survives a backend that lost track of it (mirrors the Electron preload).
@@ -168,13 +180,21 @@ async function readMedia(handle: string): Promise<ArrayBuffer> {
 
 // Audio and video are streamed (src-tauri/src/media.rs): the players load a
 // URL answered in byte ranges, and the waveform reads only what it needs —
-// never the whole recording at once.
+// never the whole recording at once. On Linux the players can't load the
+// magnolia-media: scheme, so the backend serves the same over loopback HTTP
+// and puts its address in every window.
+declare global {
+  interface Window { __MAGNOLIA_MEDIA_BASE__?: string; __MAGNOLIA_APPIMAGE__?: boolean }
+}
+
 function mediaUrl(handle: string, mimeType?: string): string {
   const query = new URLSearchParams()
   if (activeProjectPath) query.set('project', activeProjectPath)
   if (mimeType) query.set('type', mimeType)
   const q = query.toString()
-  return convertFileSrc(handle, 'magnolia-media') + (q ? `?${q}` : '')
+  const base = window.__MAGNOLIA_MEDIA_BASE__
+  const url = base ? `${base}/${encodeURIComponent(handle)}` : convertFileSrc(handle, 'magnolia-media')
+  return url + (q ? `?${q}` : '')
 }
 
 async function openMedia(handle: string): Promise<ByteSource> {
@@ -219,6 +239,7 @@ async function readImports(filePaths: string[]): Promise<ImportedFile[]> {
       const file = droppedFiles.get(p)
       if (file) {
         droppedFiles.delete(p)
+        droppedAt.delete(p)
         doc = await readDroppedFile(file)
       } else {
         doc = (await invoke<RawImport[]>('read_text_files', { filePaths: [p] }))[0]
@@ -250,11 +271,24 @@ async function readImports(filePaths: string[]): Promise<ImportedFile[]> {
 
 const DROP_PREFIX = 'magnolia-drop://'
 const droppedFiles = new Map<string, File>()
+/** When each token was made: a drop's files are read straight away (and
+ *  forgotten as they are), so one still here long after was dropped on
+ *  something that never imported it — forgotten then, rather than held
+ *  (a dropped video can be gigabytes) until the window closes. */
+const droppedAt = new Map<string, number>()
+const DROP_KEPT_MS = 10 * 60_000
+function forgetStaleDrops(now: number): void {
+  for (const [token, at] of droppedAt) {
+    if (now - at < DROP_KEPT_MS) continue
+    droppedAt.delete(token)
+    droppedFiles.delete(token)
+  }
+}
 let nextDropId = 1
 
 async function readDroppedFile(file: File): Promise<RawImport> {
-  // Read it from disk where the backend can find it (macOS): far quicker
-  // than reading a large video into the page and sending it over IPC.
+  // Read it from disk where the backend can find it (macOS and Linux): far
+  // quicker than reading a large video into the page and sending it over IPC.
   const path = await invoke<string | null>('dropped_file_path', { name: file.name, size: file.size })
     .catch(() => null)
   if (path) return (await invoke<RawImport[]>('read_text_files', { filePaths: [path] }))[0]
@@ -284,6 +318,13 @@ function inDragRegion(target: EventTarget | null): boolean {
   return !!el.closest(DRAG_REGION)
 }
 
+/** A drag region whose double-click doesn't maximise: the window is a
+ *  fixed size (the Welcome window). Tauri's toggleMaximize doesn't check
+ *  that, and on macOS it stretched the window over the whole screen. */
+function maximisesOnDoubleClick(target: EventTarget | null): boolean {
+  return !(target instanceof Element && target.closest('[data-drag-region="move-only"]'))
+}
+
 // A double-click counts only when its first click was in a drag region too:
 // WebKit pairs two quick clicks wherever they land, so clicking a dialog
 // button and then the toolbar would otherwise maximise the window.
@@ -292,11 +333,20 @@ window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return
   const inRegion = inDragRegion(e.target)
   if (e.detail <= 1) firstClickInDragRegion = inRegion
+  // On Linux and Windows the first click's drag hands the mouse to the
+  // window manager, which keeps the release, so the page never sees a
+  // dblclick: toggle on the second press instead, as Tauri's own drag
+  // regions do.
+  if (e.detail === 2 && platform !== 'darwin' && firstClickInDragRegion && inRegion) {
+    e.preventDefault()
+    if (maximisesOnDoubleClick(e.target)) void current.toggleMaximize()
+    return
+  }
   if (e.detail > 1 || !inRegion) return
   void current.startDragging()
 })
 window.addEventListener('dblclick', (e) => {
-  if (firstClickInDragRegion && inDragRegion(e.target)) void current.toggleMaximize()
+  if (platform === 'darwin' && firstClickInDragRegion && inDragRegion(e.target) && maximisesOnDoubleClick(e.target)) void current.toggleMaximize()
 })
 
 // Keep the window's own background the colour of the page's, so a
@@ -308,6 +358,13 @@ function syncWindowBackground(): void {
     if (!m || m.length < 3) return
     const [r, g, b] = m.map(Number)
     void current.setBackgroundColor([r, g, b, 255]).catch(() => { /* not supported here */ })
+    // GTK draws the menu bar and the file dialogs in the system's light or
+    // dark style; match them to Magnolia's theme instead, so Magnolia Dark
+    // on a light desktop doesn't get a white menu bar above it.
+    if (platform === 'linux') {
+      const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128
+      void current.setTheme(dark ? 'dark' : 'light').catch(() => { /* not supported here */ })
+    }
   })
 }
 if (document.body) syncWindowBackground()
@@ -345,6 +402,38 @@ window.addEventListener('dragstart', () => {
 
 const toMain = (event: string, payload?: unknown): void => {
   void emitTo(MAIN, event, payload)
+}
+
+// ── Which project a window is for ─────────────────────────────────────
+// The Codebook, Logbook, Memos and memo edit windows stay open when the
+// main window opens another project, and what they then sent landed in
+// that one (a memo from the old project added to the new). So the main
+// window stamps the data it sends them with its project's file, each of
+// these windows sends it back at the top level of every message (the
+// windows themselves do, in components/to-main-window.ts; the senders
+// below do the same), and the main window refuses a message for another
+// project (app/window-project.ts). A message without it is taken to be
+// for the open project.
+
+/** The data's project, from the main window (left as it is elsewhere, and
+ *  while the project has no file yet). */
+function stampProject<T extends object>(data: T): T & { projectPath?: string } {
+  return current.label === MAIN && activeProjectPath ? { ...data, projectPath: activeProjectPath } : data
+}
+
+/** In one of those windows: the project of the data it last got. */
+let windowProjectPath: string | undefined
+function noteData<T>(data: T): T {
+  if (data && typeof data === 'object') windowProjectPath = (data as { projectPath?: string }).projectPath
+  return data
+}
+
+/** A message from one of those windows to the main window, with its project. */
+const toMainFrom = (event: string, body: object): void => toMain(event, { ...body, projectPath: windowProjectPath })
+
+/** Such a message, received in the main window: the message, and its project. */
+function onFrom<T extends object>(event: string, callback: (body: T, from: WindowSender) => void): () => void {
+  return on<T & { projectPath?: string }>(event, (p) => callback(p, { projectPath: p.projectPath }))
 }
 
 const api: MagnoliaAPI = {
@@ -421,7 +510,9 @@ const api: MagnoliaAPI = {
   },
   getPathForFile: (file) => {
     const token = `${DROP_PREFIX}${nextDropId++}/${file.name}`
+    forgetStaleDrops(Date.now())
     droppedFiles.set(token, file)
+    droppedAt.set(token, Date.now())
     return token
   },
   reimportDocument: async (sourceType) => {
@@ -486,11 +577,11 @@ const api: MagnoliaAPI = {
   systemLocale: () => invoke('system_locale'),
 
   // Codebook window
-  openCodebookWindow: (data) => void invoke('open_child_window', { kind: 'codebook', data }),
-  getCodebookData: () => invoke('get_window_data'),
-  onCodebookData: (callback) => on('codebook-init-data', callback),
-  sendCodebookUpdate: (action, ...args) => toMain('codebook-update', { action, args }),
-  onCodebookUpdate: (callback) => on('codebook-update', callback),
+  openCodebookWindow: (data) => void invoke('open_child_window', { kind: 'codebook', data: stampProject(data) }),
+  getCodebookData: async () => noteData(await invoke('get_window_data')),
+  onCodebookData: (callback) => on<Parameters<typeof callback>[0]>('codebook-init-data', (data) => callback(noteData(data))),
+  sendCodebookUpdate: (action, ...args) => toMainFrom('codebook-update', { action, args }),
+  onCodebookUpdate: (callback) => onFrom('codebook-update', callback),
 
   // Welcome window
   sendWelcomeAction: (action) => void invoke('welcome_action', { action }),
@@ -499,35 +590,39 @@ const api: MagnoliaAPI = {
   onNewProjectAtPath: (callback) => onQueued<{ filePath: string; projectName: string }>('new-project-at-path', callback),
   onFlushAndClose: (callback) => on('flush-and-close', () => callback()),
   notifyFlushComplete: () => void invoke('flush_complete'),
+  closeMemoWindows: () => invoke<boolean>('close_memo_windows'),
   cancelFlush: () => void invoke('flush_cancelled'),
   sendFlushHeartbeat: () => void invoke('flush_heartbeat'),
   trackRecentProject: (name, filePath) => void invoke('track_recent_project', { name, filePath }),
   onRecentProjectsChanged: (callback) => on('recent-projects-changed', () => callback()),
 
   // Memo edit windows
-  openMemoEditWindow: (data) => void invoke('open_child_window', { kind: 'memo-edit', data }),
-  getMemoEditData: () => invoke('get_window_data'),
-  onMemoEditData: (callback) => on('memo-edit-init-data', callback),
-  sendMemoUpdate: (memo) => toMain('memo-update', memo),
-  onMemoUpdate: (callback) => on('memo-update', callback),
-  sendMemoDelete: (guid) => toMain('memo-delete', guid),
-  onMemoDelete: (callback) => on('memo-delete', callback),
+  openMemoEditWindow: (data) => void invoke('open_child_window', { kind: 'memo-edit', data: stampProject(data) }),
+  getMemoEditData: async () => noteData(await invoke('get_window_data')),
+  onMemoEditData: (callback) => on<Parameters<typeof callback>[0]>('memo-edit-init-data', (data) => callback(noteData(data))),
+  sendMemoUpdate: (memo) => toMainFrom('memo-update', memo),
+  onMemoUpdate: (callback) => onFrom('memo-update', callback),
+  sendMemoDelete: (guid) => toMainFrom('memo-delete', { guid }),
+  // { guid, projectPath }; a bare guid from before.
+  onMemoDelete: (callback) =>
+    on<string | { guid: string; projectPath?: string }>('memo-delete', (p) =>
+      typeof p === 'string' ? callback(p, {}) : callback(p.guid, { projectPath: p.projectPath })),
 
   // Logbook window
-  openLogbookWindow: (data) => void invoke('open_child_window', { kind: 'logbook', data }),
-  getLogbookData: () => invoke('get_window_data'),
-  onLogbookData: (callback) => on('logbook-init-data', callback),
-  sendLogbookUpdate: (action, ...args) => toMain('logbook-update', { action, args }),
-  onLogbookUpdate: (callback) => on('logbook-update', callback),
+  openLogbookWindow: (data) => void invoke('open_child_window', { kind: 'logbook', data: stampProject(data) }),
+  getLogbookData: async () => noteData(await invoke('get_window_data')),
+  onLogbookData: (callback) => on<Parameters<typeof callback>[0]>('logbook-init-data', (data) => callback(noteData(data))),
+  sendLogbookUpdate: (action, ...args) => toMainFrom('logbook-update', { action, args }),
+  onLogbookUpdate: (callback) => onFrom('logbook-update', callback),
 
   // Memos window (every memo in the project)
-  openMemosWindow: (data) => void invoke('open_child_window', { kind: 'memos', data }),
-  updateMemosWindow: (data) => void invoke('update_memos_window', { data }),
-  getMemosWindowData: () => invoke('get_window_data'),
-  onMemosWindowData: (callback) => on('memos-init-data', callback),
-  sendMemosWindowAction: (action, ...args) => toMain('memos-window-action', { action, args }),
+  openMemosWindow: (data) => void invoke('open_child_window', { kind: 'memos', data: stampProject(data) }),
+  updateMemosWindow: (data) => void invoke('update_memos_window', { data: stampProject(data) }),
+  getMemosWindowData: async () => noteData(await invoke('get_window_data')),
+  onMemosWindowData: (callback) => on<Parameters<typeof callback>[0]>('memos-init-data', (data) => callback(noteData(data))),
+  sendMemosWindowAction: (action, ...args) => toMainFrom('memos-window-action', { action, args }),
   focusMainWindow: () => void invoke('focus_main_window'),
-  onMemosWindowAction: (callback) => on('memos-window-action', callback),
+  onMemosWindowAction: (callback) => onFrom('memos-window-action', callback),
 
   // Analysis actions (main → main)
   sendAnalysisAction: (action, ...args) => toMain('analysis-action', { action, args }),
@@ -536,12 +631,17 @@ const api: MagnoliaAPI = {
   exportCsv: (content, defaultName) => invoke('export_csv', { content, defaultName }),
   exportSvg: (content, defaultName) => invoke('export_svg', { content, defaultName }),
   focusWindow: () => void invoke('raise_other_windows'),
+  quitApp: () => void invoke('quit_app'),
 
   // Custom window controls (Windows/Linux frameless windows)
   minimizeWindow: () => void current.minimize(),
   toggleMaximizeWindow: () => void current.toggleMaximize(),
   closeWindow: () => void current.close(),
   isWindowMaximized: () => current.isMaximized(),
+  isFullscreen: () => current.isFullscreen(),
+  toggleFullscreen: async () => {
+    await current.setFullscreen(!(await current.isFullscreen()))
+  },
   onWindowMaximizedChanged: (callback) => {
     let unlisten: (() => void) | null = null
     let disposed = false
@@ -594,10 +694,11 @@ const api: MagnoliaAPI = {
 
   updatePanelVisibility: (visibility) => void invoke('update_panel_visibility', { visibility }),
 
-  // Preferences
+  // Preferences. A change that couldn't be written to disk still applies
+  // this session, but would be gone at the next launch: say so.
   loadPreferences: () => invoke('load_preferences'),
-  savePreferences: (prefs) => invoke('save_preferences', { prefs }),
-  sendPreferencesUpdate: (prefs) => void invoke('preferences_update', { prefs }),
+  savePreferences: (prefs) => invoke<void>('save_preferences', { prefs }).catch(reportPreferencesNotSaved),
+  sendPreferencesUpdate: (prefs) => void invoke('preferences_update', { prefs }).catch(reportPreferencesNotSaved),
   onPreferencesUpdate: (callback) => on('preferences-update', callback),
   mcpSetEnabled: (enabled) => invoke('mcp_set_enabled', { enabled }),
   mcpReply: (callId, content, isError) => invoke('mcp_reply', { callId, content, isError }),
@@ -645,6 +746,25 @@ document.addEventListener('click', (e) => {
 // clears the macOS traffic lights, and on macOS the panes in a window's
 // bottom corners, pop-outs included, follow its rounded corners.
 document.documentElement.setAttribute('data-platform', platform)
+// F11 toggles full screen, as it does in every Windows program. View →
+// Full Screen carries F11 as a menu accelerator, which is all macOS and
+// Linux need — but on Windows a key pressed inside the webview never
+// reaches the window that owns the menu, so the accelerator never fired
+// and F11 did nothing. Taken here instead, which also answers it in the
+// pop-out windows, where there is no menu to carry it. Not on Linux,
+// where the accelerator does fire and this would toggle twice; macOS has
+// its own full-screen key.
+if (platform === 'win32') {
+  window.addEventListener('keydown', (e) => {
+    // Plain F11 only: with a modifier it belongs to whatever else wants it.
+    if (e.key !== 'F11' || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return
+    e.preventDefault()
+    void (async () => {
+      await current.setFullscreen(!(await current.isFullscreen()))
+    })().catch(() => { /* window gone */ })
+  })
+}
+
 // …and whether the window is full screen, where macOS hides the traffic
 // lights and squares the window's corners, so neither needs room. Entering
 // or leaving full screen resizes the window.

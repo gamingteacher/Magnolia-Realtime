@@ -484,6 +484,12 @@ fn overlapping_saves_both_embed_the_binary() {
     let path = p(&d, "concurrent.qdpx");
     make_zip(&path, &[("project.qde", QDE)]);
     let store = BinaryStore::new();
+    // The project is the open one, as it always is in the app: whichever
+    // save finishes first frees the import's bytes (they're in the file
+    // now), and the other then reads them from the file. Without this the
+    // second had nowhere to look and refused, once in a while (seen on
+    // Linux CI).
+    store.note_active_project_path(Some(path.to_str().unwrap()));
     let handle = store.put_overlay(BYTES.to_vec(), "mp4");
     std::thread::scope(|s| {
         for _ in 0..2 {
@@ -513,8 +519,8 @@ fn failed_save_keeps_the_overlay_buffer() {
     let handle = store.put_overlay(BYTES.to_vec(), "mp4");
     let mut project = project_with_video(&handle);
     project["sources"].as_array_mut().unwrap().push(json!({
-        "guid": "MISSING", "name": "gone.mp4", "sourceType": "video", "selections": [],
-        "formatData": { "videoFilePath": "magnolia-bin://archive/MISSING.mp4", "videoExt": "mp4" }
+        "guid": "DEADBEEF-0000-4000-8000-000000000000", "name": "gone.mp4", "sourceType": "video", "selections": [],
+        "formatData": { "videoFilePath": "magnolia-bin://archive/DEADBEEF-0000-4000-8000-000000000000.mp4", "videoExt": "mp4" }
     }));
     match write_qdpx(
         &path,

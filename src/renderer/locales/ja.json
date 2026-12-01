@@ -64,6 +64,7 @@
       "copy": "コピー",
       "paste": "ペースト",
       "selectAll": "すべてを選択",
+      "fullScreen": "フルスクリーン",
       "codes": "コード",
       "newCode": "新規コード",
       "codebook": "コードブック",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "{{name}} さんが現在このプロジェクトを操作しています",
       "openAnyway": "このまま開く",
       "closeAnyway": "このまま閉じる",
+      "replaceTitle": "「{{name}}」はすでに存在します。置き換えますか?",
+      "replaceMessage": "「{{folder}}」に同じ名前のファイルがすでにあります。置き換えると、現在の内容は上書きされます。",
+      "replace": "置き換える",
       "cancel": "キャンセル"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "プロジェクトを開けませんでした：{{detail}}",
       "qdpxNoProject": "無効な QDPX ファイル：project.qde がありません",
       "qdpxUnreadableProject": "無効な QDPX ファイル：project.qde を読めません",
+      "qdpxTextTooLarge": "このプロジェクトには、Magnolia が開ける量を超えるテキストが 1 か所(「{{entry}}」)にあります(512 MB 超)。プロジェクトは何も変更されていません。",
       "invalidProjectXml": "プロジェクトの XML が無効です：{{detail}}",
       "notAProject": "プロジェクトの XML が無効です：ルート要素が <Project> ではありません",
       "invalidCodebookXml": "コードブックの XML が無効です：{{detail}}",
@@ -189,13 +194,16 @@
         "emptyProject": "「{{file}}」（{{size}} バイト）を空のプロジェクトで上書きするのを中止しました。本当に空のプロジェクトを保存したい場合は、「プロジェクトを別名で保存」を使ってください。",
         "noText_other": "「{{file}}」の上書きを中止しました：プロジェクトには {{count}} 件のドキュメントがありますが、そのテキストが読み込まれていません。通常は、プロジェクトが完全に開かなかったことを意味し、今保存するとドキュメントのテキストが消えてしまいます。プロジェクトを開き直し、問題が続く場合はバックアップから復元してください。",
         "missingFiles_other": "「{{file}}」の保存を中止しました：読み込んだ {{count}} 件のドキュメントの内容が見つかりません（{{names}}）。メモリにも一時キャッシュにも既存のプロジェクトファイルにもなかったため、今保存すると空のまま保存されます。ドキュメントを読み込み直してから、もう一度試してください。",
-        "newerFormat": "「{{file}}」は新しいバージョンの Magnolia（{{savedBy}}）で保存されています。新しいバージョンが追加した内容が失われないよう、このバージョンでは表示はできますが保存はできません。このプロジェクトで作業するには Magnolia をアップデートしてください。"
+        "newerFormat": "「{{file}}」は新しいバージョンの Magnolia（{{savedBy}}）で保存されています。新しいバージョンが追加した内容が失われないよう、このバージョンでは表示はできますが保存はできません。このプロジェクトで作業するには Magnolia をアップデートしてください。",
+        "badGuid": "「{{file}}」の保存を中止しました：ドキュメント「{{name}}」の識別子（{{guid}}）がない、不正、または別のドキュメントと重複しているため、安全に保存できません。プロジェクトを開き直してから、もう一度お試しください。",
+        "badExtension": "「{{file}}」の保存を中止しました：ドキュメント「{{name}}」のファイル形式（「{{ext}}」）は安全に保存できません。プロジェクトを開き直してから、もう一度お試しください。"
       },
       "typesetFailed": "Magnolia はこのドキュメントをページに組版できませんでした。元のアプリケーションで保存し直すか、PDF として保存してそれを読み込んでみてください。",
       "save": {
         "noPermission": "Magnolia にはプロジェクトファイルまたはそのフォルダを変更する権限がありません。フォルダがロックされていたり読み出し専用になっていたりしないか確認するか、別の場所にコピーを保存してください。",
         "diskFull": "ディスクの空き領域が足りません。空き領域を増やしてからもう一度お試しください。",
-        "notFound": "プロジェクトのフォルダが見つかりません。移動または名前の変更が行われたか、接続されていないディスク上にある可能性があります。"
+        "notFound": "プロジェクトのフォルダが見つかりません。移動または名前の変更が行われたか、接続されていないディスク上にある可能性があります。",
+        "invalidXml": "Magnolia はこのプロジェクトを正しく書き込めませんでした（{{detail}}）。そのため「{{file}}」は変更されていません。この問題を報告してください。"
       },
       "caseCategory": "ケース",
       "documentDescription": "{{name}} の説明",
@@ -285,8 +293,6 @@
     "mergeTitle": "別のプロジェクトをこのプロジェクトに結合",
     "preferences": "環境設定",
     "updateAvailableTitle": "新しいバージョンがあります — 「環境設定」→「アップデート」を開いてください",
-    "openPreferences": "環境設定を開く",
-    "openPreferencesUpdate": "環境設定を開く — アップデートがあります",
     "codebook": "コードブック",
     "logbook": "ログブック",
     "memos": "メモ",
@@ -300,15 +306,8 @@
     "manualDescription": "Magnolia のユーザマニュアルをブラウザで開きます。",
     "licence": "ライセンス",
     "licenceAttributions": "ライセンスとクレジット",
-    "licenceDescription": "Magnolia のライセンス（EUPL-1.2）と同梱ライブラリのクレジット。",
     "donate": "寄付",
     "donateDescription": "Magnolia は無料で使えますが、開発には費用がかかっています。お役に立っているなら、費用をまかなうための寄付をご検討ください。",
-    "help": "ヘルプ",
-    "analyse": "分析",
-    "analysisTools": "分析ツール",
-    "studio": "スタジオ",
-    "studioTitle": "ワークスペースのパネルを表示または非表示",
-    "panels": "パネル",
     "locked": "ロック中",
     "lockedTitle": "{{name}} さんが {{time}} からこのファイルで作業中です — 操作権はありません。クリックすると引き継ぎます。",
     "minimise": "しまう",
@@ -395,7 +394,8 @@
     "saving": "保存しています…",
     "clear": "クリア",
     "discardChanges": "変更を破棄",
-    "createdOn": "{{date}} に作成"
+    "createdOn": "{{date}} に作成",
+    "exportFailed": "ファイルを書き出せませんでした。\n\n{{detail}}"
   },
   "panel": {
     "popIn": "元に戻す",
@@ -738,7 +738,10 @@
     "unmute": "消音を解除",
     "volumeDown": "音量を下げる",
     "volume": "音量",
-    "volumeUp": "音量を上げる"
+    "volumeUp": "音量を上げる",
+    "cantPlay": "この録音は再生できません。",
+    "cantPlayLinux": "Magnolia はシステムの GStreamer コーデックで録音を再生します。コーデックをインストールしてから（Debian と Ubuntu では gstreamer1.0-libav と gstreamer1.0-plugins-good）、ドキュメントを開き直してください。",
+    "cantPlayAppImage": "AppImage で再生できるのは、同梱されている形式だけです。.deb または .rpm パッケージからインストールした Magnolia は、システムのコーデックを使うため、コーデックを追加して再生できるようになります。"
   },
   "transcript": {
     "switchToCoding": "コーディングモードに切り替え",
@@ -890,8 +893,7 @@
     "alignLeft": "左揃え",
     "alignCenter": "中央揃え",
     "alignRight": "右揃え",
-    "fontColour": "文字の色",
-    "size": "サイズ"
+    "fontColour": "文字の色"
   },
   "codebook": {
     "title": "コードブック",
@@ -1283,10 +1285,6 @@
       "support": "Magnolia を支援",
       "aiAssistance": "AI 支援"
     },
-    "toolbarStyle": {
-      "ribbon": "リボン",
-      "icons": "アイコン"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia ダーク",
@@ -1296,9 +1294,6 @@
     "themeHeading": "テーマ",
     "default": "（デフォルト）",
     "interfaceScale": "表示の拡大率",
-    "toolbarStyleHeading": "ツールバーのスタイル",
-    "colour": "色",
-    "colourful": "カラフルな表示",
     "yourName": "お名前",
     "yourNameText": "異なる版を結合するときに、共同作業者があなたの変更を見分けられるようにします。あなたが最後に編集したときはプロジェクトファイル自体にも保存されます。",
     "enterName": "お名前を入力",
@@ -1341,7 +1336,8 @@
     "supportText1": "Magnolia は無料のオープンソースで、広告もサブスクリプションもクラウドへの囲い込みもありません。独立して開発・保守されています。お仕事に役立っているなら、開発を支援していただくと無料のまま続けられ、新機能、修正、継続的なサポートの資金になります。",
     "supportText2": "GitHub Sponsors で毎月の支援、または 1 回限りの支援ができます。リンクはブラウザで開きます。",
     "createdBy": "Magnolia の作成・保守：Dr Cale Davis",
-    "sponsorOnGithub": "GitHub で Magnolia を支援"
+    "sponsorOnGithub": "GitHub で Magnolia を支援",
+    "saveFailed": "Magnolia は環境設定を保存できませんでした。この変更は次回 Magnolia を開いたときには残りません。\n\n{{detail}}"
   },
   "app": {
     "report": "レポート",
@@ -1367,10 +1363,13 @@
     "noCodesInReport": "コードはレポートに追加できません",
     "noQuotesInQuery": "引用はクエリに追加できません",
     "noAnalysesInQuery": "分析はクエリに追加できません",
-    "projectInfo": "プロジェクト情報",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "ドロップして読み込む",
-    "dropToImportHint": "「ドキュメント」のフォルダにドロップすると、そのフォルダに読み込みます"
+    "dropToImportHint": "「ドキュメント」のフォルダにドロップすると、そのフォルダに読み込みます",
+    "otherProjectWindow": "このウィンドウは、もう開いていないプロジェクトのものです。そのため、そこでの操作はここには反映されていません。ウィンドウを閉じて、このプロジェクトから開き直してください。",
+    "openFailed": "Magnolia は「{{name}}」を開けませんでした：{{error}}",
+    "saveUntitledFirst": "「{{name}}」はまだ保存されていません。\n\n続ける前に保存しますか？",
+    "untitledNotSaved": "まだファイルとして保存されていません"
   },
   "analysis": {
     "save": "分析を保存",
@@ -1683,10 +1682,6 @@
     "exportSvg": "SVG として書き出す",
     "fileName": "関係マップ",
     "addText": "テキストを追加 — キャンバスをクリックして配置",
-    "togglePalette": "パレットを表示/非表示",
-    "popBack": "メインウインドウに戻す",
-    "unsavedText": "このマップには未保存の変更があります。どうしますか？",
-    "saveTitle": "関係マップを保存",
     "zoomOut": "縮小",
     "zoomIn": "拡大",
     "resetZoom": "100% に戻す",
@@ -1694,21 +1689,8 @@
     "map": "マップ",
     "openMemo": "付いているメモを開く",
     "untitledMemo": "名称未設定のメモ",
-    "none": "なし",
-    "filterPlaceholder": "絞り込む…",
-    "sectionDocuments": "ドキュメント（{{count}}）",
-    "sectionSurveys": "アンケート（{{count}}）",
     "sectionRespondents": "回答者（{{count}}）",
     "sectionQuestions": "質問（{{count}}）",
-    "cells": "セル",
-    "sectionCodes": "コード（{{count}}）",
-    "sectionQueries": "クエリ（{{count}}）",
-    "sectionAnalyses": "分析（{{count}}）",
-    "sectionMemos": "メモ（{{count}}）",
-    "project": "プロジェクト",
-    "unlinked": "つながりなし",
-    "analysis": "分析",
-    "sectionQuotes": "引用（{{count}}）",
     "empty": "空の関係マップ",
     "kind": {
       "document": "文書",
@@ -1770,7 +1752,7 @@
   },
   "platform": {
     "altClickMac": "⌥-クリック",
-    "altClick": "Alt-クリック"
+    "shiftClick": "Shift キーを押しながらクリック"
   },
   "codedPdf": {
     "fileName": "{{name}}（コード付き）",
@@ -2087,15 +2069,14 @@
       "listLabel": "提案された変更",
       "viewFocused": "集中",
       "viewList": "リスト",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ で移動",
-      "keysList": "↑ ↓ で移動 · Space で開閉 · {{approve}} または Enter で承認 · {{reject}} または Delete で却下"
+      "keysList": "↑ ↓ で移動 · → で文書を開く · Space で開閉",
+      "back": "確認に戻る"
     },
     "apps": {
-      "intro": "Claude のサブスクリプションがあれば、API キーなしで Claude Desktop を Magnolia と一緒に使えます。Claude Desktop が開いているプロジェクトを読んで変更を提案し、その変更を Magnolia で承認または却下します。Model Context Protocol（MCP）に対応したほかのアプリも使えます。",
       "allow": "このコンピュータ上の AI アプリに Magnolia の使用を許可",
-      "howProjects": "それでも、プロジェクトごとに、まずその「AI 支援」パネルで確認を求めます。アプリが読んだものはそこに一覧表示され、提案された変更は「AI 支援」ビューアで確認を待ちます。アプリは読んだ内容を、そのアプリ自身の AI サービスに送信します。",
       "addToClaude": "Magnolia を Claude Desktop に追加",
       "added": "追加しました。Claude Desktop を終了してから開き直すと、Magnolia がコネクタの一覧に表示されます。",
       "noClaude": "このコンピュータには Claude Desktop がインストールされていません。",
@@ -2103,6 +2084,8 @@
       "addFailed": "Magnolia は Claude Desktop の設定を変更できませんでした（{{detail}}）。",
       "otherApps": "ほかのアプリ",
       "otherAppsText": "ほかのアプリの MCP サーバ設定に、次の内容を追加してください："
-    }
+    },
+    "addedBy": "[{{app}} が {{date}} {{time}} に追加]",
+    "codedWithAi": "AI 支援でコーディング"
   }
 }

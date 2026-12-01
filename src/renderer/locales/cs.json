@@ -64,6 +64,7 @@
       "copy": "Kopírovat",
       "paste": "Vložit",
       "selectAll": "Vybrat vše",
+      "fullScreen": "Celá obrazovka",
       "codes": "Kódy",
       "newCode": "Nový kód",
       "codebook": "Kódovací kniha",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "kontrolu nad projektem má teď {{name}}",
       "openAnyway": "Přesto otevřít",
       "closeAnyway": "Přesto zavřít",
+      "replaceTitle": "„{{name}}“ už existuje. Chcete ho nahradit?",
+      "replaceMessage": "Ve složce „{{folder}}“ už existuje soubor se stejným názvem. Nahrazením se přepíše jeho současný obsah.",
+      "replace": "Nahradit",
       "cancel": "Zrušit"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Projekt se nepodařilo otevřít: {{detail}}",
       "qdpxNoProject": "Neplatný soubor QDPX: chybí project.qde",
       "qdpxUnreadableProject": "Neplatný soubor QDPX: project.qde nelze přečíst",
+      "qdpxTextTooLarge": "Tento projekt obsahuje na jednom místě („{{entry}}“) víc textu, než dokáže Magnolia otevřít: přes 512 MB. V projektu se nic nezměnilo.",
       "invalidProjectXml": "Neplatné XML projektu: {{detail}}",
       "notAProject": "Neplatné XML projektu: kořenový prvek není <Project>",
       "invalidCodebookXml": "Neplatné XML kódovací knihy: {{detail}}",
@@ -198,13 +203,16 @@
         "missingFiles_few": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
         "missingFiles_many": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
         "missingFiles_other": "Soubor „{{file}}“ nebyl uložen: obsah {{count}} importovaných dokumentů nebyl nalezen ({{names}}). Nebyl v paměti, v dočasné mezipaměti ani v existujícím souboru projektu, takže uložení by je nyní uložilo prázdné. Importujte dokumenty znovu a zkuste to znovu.",
-        "newerFormat": "Soubor „{{file}}“ byl uložen novější verzí aplikace Magnolia ({{savedBy}}). Tato verze ho může zobrazit, ale ne uložit, aby se neztratilo nic z toho, co novější verze přidala. Chcete-li na tomto projektu pracovat, aktualizujte aplikaci Magnolia."
+        "newerFormat": "Soubor „{{file}}“ byl uložen novější verzí aplikace Magnolia ({{savedBy}}). Tato verze ho může zobrazit, ale ne uložit, aby se neztratilo nic z toho, co novější verze přidala. Chcete-li na tomto projektu pracovat, aktualizujte aplikaci Magnolia.",
+        "badGuid": "Soubor „{{file}}“ nebyl uložen: dokument „{{name}}“ má identifikátor ({{guid}}), který chybí, je poškozený nebo ho sdílí jiný dokument, takže ho nelze bezpečně uložit. Otevřete projekt znovu a zkuste to znovu.",
+        "badExtension": "Soubor „{{file}}“ nebyl uložen: dokument „{{name}}“ má typ souboru („{{ext}}“), který nelze bezpečně uložit. Otevřete projekt znovu a zkuste to znovu."
       },
       "typesetFailed": "Magnolia nemohla tento dokument rozvrhnout na stránky. Zkuste jej znovu uložit v programu, ze kterého pochází, nebo jej uložte jako PDF a importujte to.",
       "save": {
         "noPermission": "Magnolia nemá oprávnění měnit soubor projektu ani složku, ve které je. Zkontrolujte, že složka není zamčená ani jen pro čtení, nebo uložte kopii jinam.",
         "diskFull": "Na disku není dost volného místa. Uvolněte trochu místa a zkuste to znovu.",
-        "notFound": "Složku projektu nelze najít. Možná byla přesunuta nebo přejmenována, nebo je na disku, který není připojený."
+        "notFound": "Složku projektu nelze najít. Možná byla přesunuta nebo přejmenována, nebo je na disku, který není připojený.",
+        "invalidXml": "Magnolia nedokázala tento projekt správně zapsat ({{detail}}), proto byl soubor „{{file}}“ ponechán beze změny. Nahlaste prosím tento problém."
       },
       "caseCategory": "Případ",
       "documentDescription": "Popis: {{name}}",
@@ -294,8 +302,6 @@
     "mergeTitle": "Sloučit jiný projekt do tohoto",
     "preferences": "Předvolby",
     "updateAvailableTitle": "Je k dispozici nová verze – otevřete Předvolby → Aktualizace",
-    "openPreferences": "Otevřít předvolby",
-    "openPreferencesUpdate": "Otevřít předvolby – je k dispozici aktualizace",
     "codebook": "Kódovací kniha",
     "logbook": "Deník",
     "memos": "Poznámky",
@@ -309,15 +315,8 @@
     "manualDescription": "Otevřít uživatelskou příručku aplikace Magnolia v prohlížeči.",
     "licence": "Licence",
     "licenceAttributions": "Licence a uvedení autorů",
-    "licenceDescription": "Licence aplikace Magnolia (EUPL-1.2) a uvedení autorů přibalených knihoven.",
     "donate": "Přispět",
     "donateDescription": "Magnolia je zdarma, ale její vývoj mě stojí peníze. Pokud je pro vás užitečná, zvažte prosím příspěvek na pokrytí mých nákladů.",
-    "help": "Nápověda",
-    "analyse": "Analýza",
-    "analysisTools": "Analytické nástroje",
-    "studio": "Studio",
-    "studioTitle": "Zobrazit nebo skrýt panely pracovního prostoru",
-    "panels": "Panely",
     "locked": "Zamčeno",
     "lockedTitle": "{{name}} pracuje s tímto souborem od {{time}} – nemáte kontrolu. Klepnutím ji převezmete.",
     "minimise": "Minimalizovat",
@@ -404,7 +403,8 @@
     "saving": "Ukládání…",
     "clear": "Vymazat",
     "discardChanges": "Zahodit změny",
-    "createdOn": "Vytvořeno {{date}}"
+    "createdOn": "Vytvořeno {{date}}",
+    "exportFailed": "Soubor se nepodařilo exportovat.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Vrátit zpět",
@@ -807,7 +807,10 @@
     "unmute": "Zapnout zvuk",
     "volumeDown": "Snížit hlasitost",
     "volume": "Hlasitost",
-    "volumeUp": "Zvýšit hlasitost"
+    "volumeUp": "Zvýšit hlasitost",
+    "cantPlay": "Tento záznam nelze přehrát.",
+    "cantPlayLinux": "Magnolia přehrává záznamy pomocí kodeků GStreamer vašeho systému. Nainstalujte je (v Debianu a Ubuntu: gstreamer1.0-libav a gstreamer1.0-plugins-good) a poté dokument otevřete znovu.",
+    "cantPlayAppImage": "AppImage umí přehrát jen formáty, které obsahuje. Nainstalovaná z balíčku .deb nebo .rpm používá Magnolia kodeky vašeho systému, které můžete doplnit."
   },
   "transcript": {
     "switchToCoding": "Přepnout do režimu kódování",
@@ -977,8 +980,7 @@
     "alignLeft": "Zarovnat vlevo",
     "alignCenter": "Zarovnat na střed",
     "alignRight": "Zarovnat vpravo",
-    "fontColour": "Barva písma",
-    "size": "Velikost"
+    "fontColour": "Barva písma"
   },
   "codebook": {
     "title": "Kódovací kniha",
@@ -1418,10 +1420,6 @@
       "support": "Podpořte Magnolii",
       "aiAssistance": "Asistence AI"
     },
-    "toolbarStyle": {
-      "ribbon": "Pás karet",
-      "icons": "Ikony"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia tmavá",
@@ -1431,9 +1429,6 @@
     "themeHeading": "Motiv",
     "default": "(výchozí)",
     "interfaceScale": "Měřítko rozhraní",
-    "toolbarStyleHeading": "Styl panelu nástrojů",
-    "colour": "Barva",
-    "colourful": "Barevné rozhraní",
     "yourName": "Vaše jméno",
     "yourNameText": "Podle vašeho jména kolegové při slučování různých verzí poznají vaše změny v projektu. Ukládá se přímo do souboru projektu, kdykoli jste poslední, kdo jej upravoval.",
     "enterName": "Zadejte své jméno",
@@ -1476,7 +1471,8 @@
     "supportText1": "Magnolia je svobodná a otevřená, bez reklam, předplatného a závislosti na cloudu. Vyvíjí se a udržuje nezávisle. Pokud vám pomáhá v práci, podpora jejího vývoje pomůže udržet ji zdarma a financuje nové funkce, opravy a průběžnou podporu.",
     "supportText2": "Můžete přispívat měsíčně nebo jednorázově přes GitHub Sponsors. Odkaz se otevře v prohlížeči.",
     "createdBy": "Magnolii vytvořil a udržuje Dr. Cale Davis.",
-    "sponsorOnGithub": "Podpořit Magnolii na GitHubu"
+    "sponsorOnGithub": "Podpořit Magnolii na GitHubu",
+    "saveFailed": "Magnolia nemohla uložit vaše předvolby, takže tato změna se při příštím spuštění Magnolie neprojeví.\n\n{{detail}}"
   },
   "app": {
     "report": "Zpráva",
@@ -1502,10 +1498,13 @@
     "noCodesInReport": "Kódy nelze přidat do zprávy",
     "noQuotesInQuery": "Citace nelze přidat do dotazu",
     "noAnalysesInQuery": "Analýzy nelze přidat do dotazu",
-    "projectInfo": "Informace o projektu",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "Pusťte pro import",
-    "dropToImportHint": "Pusťte na složku v Dokumentech, chcete-li importovat do ní"
+    "dropToImportHint": "Pusťte na složku v Dokumentech, chcete-li importovat do ní",
+    "otherProjectWindow": "Toto okno patří k projektu, který už není otevřený, takže to, co jste v něm udělali, se tu neprovedlo. Zavřete ho a otevřete znovu z tohoto projektu.",
+    "openFailed": "Magnolia nemohla otevřít „{{name}}“: {{error}}",
+    "saveUntitledFirst": "„{{name}}“ ještě nebyl uložen.\n\nUložit ho, než budete pokračovat?",
+    "untitledNotSaved": "ještě nebyl uložen do souboru"
   },
   "analysis": {
     "save": "Uložit analýzu",
@@ -1878,10 +1877,6 @@
     "exportSvg": "Exportovat jako SVG",
     "fileName": "mapa-vztahu",
     "addText": "Přidat text – klepnutím na plátno text umístíte",
-    "togglePalette": "Přepnout paletu",
-    "popBack": "Vrátit zpět do hlavního okna",
-    "unsavedText": "Tato mapa obsahuje neuložené změny. Co chcete udělat?",
-    "saveTitle": "Uložit mapu vztahů",
     "zoomOut": "Oddálit",
     "zoomIn": "Přiblížit",
     "resetZoom": "Obnovit na 100 %",
@@ -1889,21 +1884,8 @@
     "map": "Mapa",
     "openMemo": "Otevřít připojenou poznámku",
     "untitledMemo": "Poznámka bez názvu",
-    "none": "Žádná",
-    "filterPlaceholder": "Filtrovat…",
-    "sectionDocuments": "Dokumenty ({{count}})",
-    "sectionSurveys": "Průzkumy ({{count}})",
     "sectionRespondents": "Respondenti ({{count}})",
     "sectionQuestions": "Otázky ({{count}})",
-    "cells": "Buňky",
-    "sectionCodes": "Kódy ({{count}})",
-    "sectionQueries": "Dotazy ({{count}})",
-    "sectionAnalyses": "Analýzy ({{count}})",
-    "sectionMemos": "Poznámky ({{count}})",
-    "project": "Projekt",
-    "unlinked": "Nepropojené",
-    "analysis": "Analýza",
-    "sectionQuotes": "Citace ({{count}})",
     "empty": "Prázdná mapa vztahů",
     "kind": {
       "document": "DOK",
@@ -1968,7 +1950,7 @@
   },
   "platform": {
     "altClickMac": "⌥-klepnutí",
-    "altClick": "Alt-klepnutí"
+    "shiftClick": "Shift-kliknutí"
   },
   "codedPdf": {
     "fileName": "{{name}} (kódováno)",
@@ -2354,15 +2336,14 @@
       "listLabel": "Navržené změny",
       "viewFocused": "Zaměřené",
       "viewList": "Seznam",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ pro pohyb",
-      "keysList": "↑ ↓ pro pohyb · Mezerník otevře nebo zavře · {{approve}} nebo Enter schválí · {{reject}} nebo Delete zamítne"
+      "keysList": "↑ ↓ pro pohyb · → otevře v dokumentu · Mezerník otevře nebo zavře",
+      "back": "Zpět ke kontrole"
     },
     "apps": {
-      "intro": "S předplatným Claude můžete používat Claude Desktop s aplikací Magnolia bez klíče API: přečte otevřený projekt a navrhne změny, které v aplikaci Magnolia schválíte, nebo zamítnete. Fungují i další aplikace, které podporují Model Context Protocol (MCP).",
       "allow": "Povolit aplikacím AI na tomto počítači používat aplikaci Magnolia",
-      "howProjects": "Svolení se přesto žádá u každého projektu zvlášť, v jeho panelu Asistence AI. Tam je uvedeno, co aplikace čte, a změny, které navrhne, čekají v prohlížeči Asistence AI. Aplikace odesílá to, co přečte, své vlastní službě AI.",
       "addToClaude": "Přidat aplikaci Magnolia do Claude Desktop",
       "added": "Přidáno. Ukončete a znovu otevřete Claude Desktop a Magnolia se objeví mezi jeho konektory.",
       "noClaude": "Claude Desktop není na tomto počítači nainstalován.",
@@ -2370,6 +2351,8 @@
       "addFailed": "Aplikace Magnolia nemohla změnit nastavení Claude Desktop ({{detail}}).",
       "otherApps": "Další aplikace",
       "otherAppsText": "V nastavení serverů MCP jiné aplikace přidejte toto:"
-    }
+    },
+    "addedBy": "[Přidáno aplikací {{app}} {{date}} v {{time}}]",
+    "codedWithAi": "Kódováno s Asistencí AI"
   }
 }

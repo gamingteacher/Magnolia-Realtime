@@ -6,8 +6,43 @@
 //! renderer adds therefore round-trip untouched. These helpers give that
 //! dynamic model JavaScript-like semantics (truthiness, `parseInt`, number
 //! formatting) where the on-disk format depends on them.
+//!
+//! `replace_file` is here too: both crates write files whole and move them
+//! into place.
 
 use serde_json::{Map, Value};
+use std::path::Path;
+
+/// Move `tmp` onto `target`, replacing whatever is there: the last step of
+/// writing a file whole, so a crash or a full disk leaves the old file
+/// intact rather than half of a new one.
+///
+/// On Windows the move fails outright while any other program has the
+/// target open — a virus scanner reading it, a sync client (OneDrive,
+/// Dropbox) uploading it, Explorer showing a preview — and each of those
+/// lets go again within moments. A save mustn't be lost to one, so there
+/// the move is retried for up to half a second. Everywhere else a rename
+/// over an open file always succeeds, so it is done once.
+pub fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION:
+    // "someone else has it open just now". Any other error is the answer.
+    const BUSY: [i32; 3] = [5, 32, 33];
+    const TRIES: u32 = 10;
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+    for attempt in 1..=TRIES {
+        match std::fs::rename(tmp, target) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let busy = cfg!(windows) && e.raw_os_error().is_some_and(|n| BUSY.contains(&n));
+                if !busy || attempt == TRIES {
+                    return Err(e);
+                }
+                std::thread::sleep(WAIT);
+            }
+        }
+    }
+    unreachable!("the last attempt returns")
+}
 
 pub type Obj = Map<String, Value>;
 
@@ -23,6 +58,36 @@ pub fn normalize_guid(guid: Option<&str>) -> String {
 
 pub fn new_guid() -> String {
     uuid::Uuid::new_v4().to_string().to_uppercase()
+}
+
+/// Whether `guid` can name a file in a .qdpx (`sources/<guid>.txt`): hex
+/// digits and hyphens only, as every GUID is, so it can't reach outside the
+/// folder or be empty. Other programs' GUIDs are standard ones; anything
+/// else came from a fault or a crafted file.
+pub fn is_entry_safe_guid(guid: &str) -> bool {
+    !guid.is_empty()
+        && guid.len() <= 64
+        && guid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// A GUID standing in for `raw`, which isn't one: always the same for the
+/// same `raw` (within one run), so every reference to it maps alike.
+pub fn stand_in_guid(raw: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let half = |salt: u8| {
+        let mut h = std::hash::DefaultHasher::new();
+        salt.hash(&mut h);
+        raw.hash(&mut h);
+        h.finish()
+    };
+    let bits = (u128::from(half(1)) << 64) | u128::from(half(2));
+    uuid::Uuid::from_u128(bits).to_string().to_uppercase()
+}
+
+/// Whether `ext` can end a file name in a .qdpx (`<guid>.<ext>`): a short
+/// run of letters and digits, as every media extension is.
+pub fn is_safe_ext(ext: &str) -> bool {
+    !ext.is_empty() && ext.len() <= 10 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// Codepoint length — Magnolia indexes every text offset by codepoint.

@@ -64,6 +64,7 @@
       "copy": "Kopijuoti",
       "paste": "Įklijuoti",
       "selectAll": "Pažymėti viską",
+      "fullScreen": "Visas ekranas",
       "codes": "Kodai",
       "newCode": "Naujas kodas",
       "codebook": "Kodų knyga",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "dabar projektą valdo {{name}}",
       "openAnyway": "Vis tiek atverti",
       "closeAnyway": "Vis tiek užverti",
+      "replaceTitle": "„{{name}}“ jau yra. Ar norite jį pakeisti?",
+      "replaceMessage": "Aplanke „{{folder}}“ jau yra failas tokiu pačiu pavadinimu. Jį pakeitus, dabartinis turinys bus perrašytas.",
+      "replace": "Pakeisti",
       "cancel": "Atšaukti"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Nepavyko atverti projekto: {{detail}}",
       "qdpxNoProject": "Netinkamas QDPX failas: trūksta project.qde",
       "qdpxUnreadableProject": "Netinkamas QDPX failas: project.qde neperskaitomas",
+      "qdpxTextTooLarge": "Šiame projekte vienoje vietoje („{{entry}}“) yra daugiau teksto, nei Magnolia gali atidaryti: daugiau nei 512 MB. Projekte niekas nepakeista.",
       "invalidProjectXml": "Netinkamas projekto XML: {{detail}}",
       "notAProject": "Netinkamas projekto XML: šakninis elementas nėra <Project>",
       "invalidCodebookXml": "Netinkamas kodų knygos XML: {{detail}}",
@@ -198,13 +203,16 @@
         "missingFiles_few": "Atsisakyta įrašyti „{{file}}“: nepavyko rasti {{count}} importuotų dokumentų turinio ({{names}}). Jo nebuvo nei atmintyje, nei laikinojoje talpykloje, nei esamame projekto faile, todėl įrašius dabar jie būtų tušti. Importuokite dokumentus dar kartą ir bandykite vėl.",
         "missingFiles_many": "Atsisakyta įrašyti „{{file}}“: nepavyko rasti {{count}} importuoto dokumento turinio ({{names}}). Jo nebuvo nei atmintyje, nei laikinojoje talpykloje, nei esamame projekto faile, todėl įrašius dabar jie būtų tušti. Importuokite dokumentus dar kartą ir bandykite vėl.",
         "missingFiles_other": "Atsisakyta įrašyti „{{file}}“: nepavyko rasti {{count}} importuotų dokumentų turinio ({{names}}). Jo nebuvo nei atmintyje, nei laikinojoje talpykloje, nei esamame projekto faile, todėl įrašius dabar jie būtų tušti. Importuokite dokumentus dar kartą ir bandykite vėl.",
-        "newerFormat": "„{{file}}“ įrašytas naujesne Magnolia versija ({{savedBy}}). Ši versija gali jį parodyti, bet ne įrašyti, kad nedingtų niekas, ką pridėjo naujesnė versija. Atnaujinkite Magnolia, kad galėtumėte dirbti su šiuo projektu."
+        "newerFormat": "„{{file}}“ įrašytas naujesne Magnolia versija ({{savedBy}}). Ši versija gali jį parodyti, bet ne įrašyti, kad nedingtų niekas, ką pridėjo naujesnė versija. Atnaujinkite Magnolia, kad galėtumėte dirbti su šiuo projektu.",
+        "badGuid": "Atsisakyta įrašyti „{{file}}“: dokumento „{{name}}“ identifikatoriaus ({{guid}}) nėra, jis netinkamas arba bendras su kitu dokumentu, todėl jo negalima saugiai įrašyti. Iš naujo atverkite projektą ir bandykite dar kartą.",
+        "badExtension": "Atsisakyta įrašyti „{{file}}“: dokumento „{{name}}“ failo tipo („{{ext}}“) negalima saugiai įrašyti. Iš naujo atverkite projektą ir bandykite dar kartą."
       },
       "typesetFailed": "Magnolia nepavyko išdėstyti šio dokumento puslapiais. Pabandykite vėl jį įrašyti programoje, iš kurios jis atkeliavo, arba įrašykite jį kaip PDF ir importuokite tą failą.",
       "save": {
         "noPermission": "Magnolia neturi leidimo keisti projekto failo ar aplanko, kuriame jis yra. Patikrinkite, ar aplankas neužrakintas ir nėra skirtas tik skaityti, arba įrašykite kopiją kitur.",
         "diskFull": "Diske nepakanka laisvos vietos. Atlaisvinkite vietos ir bandykite dar kartą.",
-        "notFound": "Nepavyksta rasti projekto aplanko. Galbūt jis perkeltas ar pervadintas arba yra neprijungtame diske."
+        "notFound": "Nepavyksta rasti projekto aplanko. Galbūt jis perkeltas ar pervadintas arba yra neprijungtame diske.",
+        "invalidXml": "Magnolia nepavyko teisingai įrašyti šio projekto ({{detail}}), todėl „{{file}}“ paliktas nepakeistas. Praneškite apie šią problemą."
       },
       "caseCategory": "Atvejis",
       "documentDescription": "Aprašas: {{name}}",
@@ -294,8 +302,6 @@
     "mergeTitle": "Sulieti kitą projektą su šiuo",
     "preferences": "Nuostatos",
     "updateAvailableTitle": "Yra nauja versija – atverkite „Nuostatos“ → „Naujinimai“",
-    "openPreferences": "Atverti nuostatas",
-    "openPreferencesUpdate": "Atverti nuostatas – yra naujinimas",
     "codebook": "Kodų knyga",
     "logbook": "Žurnalas",
     "memos": "Pastabos",
@@ -309,15 +315,8 @@
     "manualDescription": "Atverti Magnolia naudotojo vadovą naršyklėje.",
     "licence": "Licencija",
     "licenceAttributions": "Licencija ir autorystė",
-    "licenceDescription": "Magnolia licencija (EUPL-1.2) ir padėkos įtrauktų bibliotekų autoriams.",
     "donate": "Paaukoti",
     "donateDescription": "Magnolia naudotis nemokama, bet jos kūrimas man kainuoja pinigų. Jei ji jums naudinga, apsvarstykite galimybę paaukoti mano išlaidoms padengti.",
-    "help": "Žinynas",
-    "analyse": "Analizė",
-    "analysisTools": "Analizės įrankiai",
-    "studio": "Studija",
-    "studioTitle": "Rodyti arba slėpti darbo srities polangius",
-    "panels": "Polangiai",
     "locked": "Užrakinta",
     "lockedTitle": "{{name}} dirba su šiuo failu nuo {{time}} – valdymas ne jūsų rankose. Spustelėkite, kad perimtumėte.",
     "minimise": "Sumažinti",
@@ -404,7 +403,8 @@
     "saving": "Įrašoma…",
     "clear": "Išvalyti",
     "discardChanges": "Atmesti pakeitimus",
-    "createdOn": "Sukurta {{date}}"
+    "createdOn": "Sukurta {{date}}",
+    "exportFailed": "Nepavyko eksportuoti failo.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Grąžinti atgal",
@@ -807,7 +807,10 @@
     "unmute": "Įjungti garsą",
     "volumeDown": "Tyliau",
     "volume": "Garsumas",
-    "volumeUp": "Garsiau"
+    "volumeUp": "Garsiau",
+    "cantPlay": "Šio įrašo paleisti negalima.",
+    "cantPlayLinux": "Magnolia leidžia įrašus naudodama sistemos GStreamer kodekus. Įdiekite juos („Debian“ ir „Ubuntu“: gstreamer1.0-libav ir gstreamer1.0-plugins-good), tada vėl atverkite dokumentą.",
+    "cantPlayAppImage": "„AppImage“ gali leisti tik kartu su ja pateiktus formatus. Įdiegta iš .deb ar .rpm paketo, Magnolia naudoja jūsų sistemos kodekus, kuriuos galite papildyti."
   },
   "transcript": {
     "switchToCoding": "Perjungti į kodavimo režimą",
@@ -977,8 +980,7 @@
     "alignLeft": "Lygiuoti kairėje",
     "alignCenter": "Centruoti",
     "alignRight": "Lygiuoti dešinėje",
-    "fontColour": "Šrifto spalva",
-    "size": "Dydis"
+    "fontColour": "Šrifto spalva"
   },
   "codebook": {
     "title": "Kodų knyga",
@@ -1418,10 +1420,6 @@
       "support": "Remti Magnolia",
       "aiAssistance": "DI pagalba"
     },
-    "toolbarStyle": {
-      "ribbon": "Juostelė",
-      "icons": "Piktogramos"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia tamsi",
@@ -1431,9 +1429,6 @@
     "themeHeading": "Tema",
     "default": "(numatytoji)",
     "interfaceScale": "Sąsajos mastelis",
-    "toolbarStyleHeading": "Įrankių juostos stilius",
-    "colour": "Spalva",
-    "colourful": "Spalvinga sąsaja",
     "yourName": "Jūsų vardas",
     "yourNameText": "Pagal jūsų vardą kolegos gali atpažinti jūsų projekto pakeitimus liejant skirtingas versijas, ir jis įrašomas pačiame projekto faile kiekvieną kartą, kai jį redaguojate paskutiniai.",
     "enterName": "Įveskite savo vardą",
@@ -1476,7 +1471,8 @@
     "supportText1": "Magnolia yra nemokama ir atvirojo kodo, be reklamų, prenumeratų ir priklausomybės nuo debesijos. Ji kuriama ir prižiūrima nepriklausomai. Jei ji naudinga jūsų darbe, rėmimas padeda išlaikyti ją nemokamą ir finansuoja naujas funkcijas, pataisymus ir nuolatinę priežiūrą.",
     "supportText2": "Galite remti kas mėnesį arba skirti vienkartinę paramą per „GitHub Sponsors“. Nuoroda atsivers jūsų naršyklėje.",
     "createdBy": "Magnolia sukūrė ir prižiūri dr. Cale Davis.",
-    "sponsorOnGithub": "Remti Magnolia per „GitHub“"
+    "sponsorOnGithub": "Remti Magnolia per „GitHub“",
+    "saveFailed": "Magnolia nepavyko įrašyti jūsų nuostatų, todėl kitą kartą atvėrus Magnolia šis pakeitimas neišliks.\n\n{{detail}}"
   },
   "app": {
     "report": "Ataskaita",
@@ -1502,10 +1498,13 @@
     "noCodesInReport": "Kodų negalima pridėti prie ataskaitos",
     "noQuotesInQuery": "Citatų negalima pridėti prie užklausos",
     "noAnalysesInQuery": "Analizių negalima pridėti prie užklausos",
-    "projectInfo": "Projekto informacija",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "Paleiskite, kad importuotumėte",
-    "dropToImportHint": "Paleiskite ant aplanko „Dokumentuose“, kad importuotumėte į tą aplanką"
+    "dropToImportHint": "Paleiskite ant aplanko „Dokumentuose“, kad importuotumėte į tą aplanką",
+    "otherProjectWindow": "Tas langas priklauso projektui, kuris nebeatvertas, todėl tai, ką jame padarėte, čia neatlikta. Užverkite jį ir vėl atverkite iš šio projekto.",
+    "openFailed": "Magnolia nepavyko atverti „{{name}}“: {{error}}",
+    "saveUntitledFirst": "„{{name}}“ dar neįrašytas.\n\nĮrašyti prieš tęsiant?",
+    "untitledNotSaved": "jis dar neįrašytas kaip failas"
   },
   "analysis": {
     "save": "Įrašyti analizę",
@@ -1878,10 +1877,6 @@
     "exportSvg": "Eksportuoti kaip SVG",
     "fileName": "rysiu-zemelapis",
     "addText": "Pridėti tekstą – spustelėkite drobėje, kad padėtumėte tekstą",
-    "togglePalette": "Rodyti ar slėpti paletę",
-    "popBack": "Grąžinti į pagrindinį langą",
-    "unsavedText": "Šis žemėlapis turi neįrašytų pakeitimų. Ką norite daryti?",
-    "saveTitle": "Įrašyti ryšių žemėlapį",
     "zoomOut": "Tolinti",
     "zoomIn": "Artinti",
     "resetZoom": "Atkurti 100 %",
@@ -1889,21 +1884,8 @@
     "map": "Žemėlapis",
     "openMemo": "Atverti pridėtą pastabą",
     "untitledMemo": "Pastaba be pavadinimo",
-    "none": "Nėra",
-    "filterPlaceholder": "Filtruoti…",
-    "sectionDocuments": "Dokumentai ({{count}})",
-    "sectionSurveys": "Apklausos ({{count}})",
     "sectionRespondents": "Respondentai ({{count}})",
     "sectionQuestions": "Klausimai ({{count}})",
-    "cells": "Langeliai",
-    "sectionCodes": "Kodai ({{count}})",
-    "sectionQueries": "Užklausos ({{count}})",
-    "sectionAnalyses": "Analizės ({{count}})",
-    "sectionMemos": "Pastabos ({{count}})",
-    "project": "Projektas",
-    "unlinked": "Nesusieta",
-    "analysis": "Analizė",
-    "sectionQuotes": "Citatos ({{count}})",
     "empty": "Tuščias ryšių žemėlapis",
     "kind": {
       "document": "DOK",
@@ -1968,7 +1950,7 @@
   },
   "platform": {
     "altClickMac": "⌥ ir spustelėjimas",
-    "altClick": "Alt ir spustelėjimas"
+    "shiftClick": "Spustelėjimas su Shift"
   },
   "codedPdf": {
     "fileName": "{{name}} (užkoduota)",
@@ -2354,15 +2336,14 @@
       "listLabel": "Siūlomi pakeitimai",
       "viewFocused": "Sutelktas",
       "viewList": "Sąrašas",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ judėti",
-      "keysList": "↑ ↓ judėti · Tarpas – atverti arba užverti · {{approve}} arba Enter – patvirtinti · {{reject}} arba Delete – atmesti"
+      "keysList": "↑ ↓ judėti · → – atverti dokumente · Tarpas – atverti arba užverti",
+      "back": "Grįžti į peržiūrą"
     },
     "apps": {
-      "intro": "Turėdami Claude prenumeratą, galite naudoti Claude Desktop su Magnolia be API rakto: jis perskaito atvirą projektą ir siūlo pakeitimus, kuriuos patvirtinate arba atmetate programoje Magnolia. Veikia ir kitos programos, palaikančios Model Context Protocol (MCP).",
       "allow": "Leisti šio kompiuterio DI programoms naudoti Magnolia",
-      "howProjects": "Kiekvieno projekto vis tiek pirmiausia klausiama jo polangyje „DI pagalba“. Ten išvardijama, ką programa perskaito, o jos siūlomi pakeitimai laukia „DI pagalbos“ peržiūroje. Ką perskaito, programa siunčia savo DI paslaugai.",
       "addToClaude": "Pridėti Magnolia prie Claude Desktop",
       "added": "Pridėta. Išeikite iš Claude Desktop ir vėl jį atverkite – Magnolia atsiras tarp jo jungčių.",
       "noClaude": "Claude Desktop šiame kompiuteryje neįdiegtas.",
@@ -2370,6 +2351,8 @@
       "addFailed": "Magnolia nepavyko pakeisti Claude Desktop nuostatų ({{detail}}).",
       "otherApps": "Kitos programos",
       "otherAppsText": "Kitos programos MCP serverių nuostatose pridėkite tai:"
-    }
+    },
+    "addedBy": "[Pridėjo {{app}} {{date}} {{time}}]",
+    "codedWithAi": "Koduota su DI pagalba"
   }
 }

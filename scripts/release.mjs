@@ -6,10 +6,9 @@
  *     (npm run release:win / release:linux.) Build this
  *     platform's installers and update payloads, collect them, and upload
  *     them to the draft release for package.json's version (vX.Y.Z).
- *     Windows and Linux are built on GitHub: `release win` and `release
- *     linux` start the Release (Windows) or Release (Linux) workflow, which
- *     builds, smoke-tests and uploads, and follow it until it's done, from
- *     any machine. (Linux builds on Ubuntu 22.04: a build from a newer
+ *     Both platforms are built on GitHub: `release win` and `release linux`
+ *     start the Release (Windows) or Release (Linux) workflow, which builds, smoke-tests and uploads, and
+ *     follow it until it's done, from any machine. (Linux builds on Ubuntu 22.04: a build from a newer
  *     distro doesn't run on older ones; issue #31.) With --no-upload they
  *     build locally instead, on that platform; the workflows use this. Loads
  *     the updater key from ~/.tauri/magnolia-updater.key when
@@ -299,6 +298,7 @@ function draftNotes(tag) {
 /** Release every platform at once (see the top of this file). */
 async function all() {
   const tag = `v${version()}`
+  // Everything that would stop a build, checked before any starts.
   pushedHead('every platform is built')
   // One draft, made before the builds start: made by each of them at
   // once, the uploads could be split between them.
@@ -340,7 +340,10 @@ function finish(notesFile) {
   rmSync(dir, { recursive: true, force: true }) // a fresh copy of the release's assets
   mkdirSync(dir, { recursive: true })
   console.log(`Downloading the ${tag} assets…`)
-  run('gh', ['release', 'download', tag, '-D', dir, '--clobber', '--repo', REPO])
+  // Just what the manifests are made from: not, say, the gigabyte of the
+  // AppImage's libraries' source code.
+  const payloads = ['*.dmg', '*.zip', '*.app.tar.gz', '*.exe', '*.AppImage', '*.deb', '*.rpm'].flatMap((p) => [p, `${p}.sig`])
+  run('gh', ['release', 'download', tag, '-D', dir, '--clobber', '--repo', REPO, ...payloads.flatMap((p) => ['-p', p])])
   // The notes shown in the update window: the file given, or else the
   // draft's own description on GitHub.
   let notes = notesFile ? resolve(notesFile) : undefined

@@ -11,6 +11,10 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useDocumentStore } from '../../stores/document-store'
 import { useCodeStore } from '../../stores/code-store'
+// A source's memos and quotes are filtered out of the stores' lists, a new
+// array each time; comparing them item by item keeps the coded view from
+// redrawing (and re-measuring) on every hover and caret move.
+import { useShallow } from 'zustand/react/shallow'
 import { useMemoStore } from '../../stores/memo-store'
 import { useQuoteStore } from '../../stores/quote-store'
 import { usePendingSelectionStore } from '../../stores/pending-selection-store'
@@ -26,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 import { digitKey } from '../../utils/keys'
 import { flattenCodesWithDepth } from '../../utils/code-tree'
 import { draggedCodeGuids } from '../../utils/code-drag'
+import { useAiReviewStore } from '../../stores/ai-review-store'
 
 /** After a long jump, how many frames the target must stay put, and how
  *  long to keep re-centring it at most. */
@@ -64,8 +69,8 @@ export function TextDocumentPane({ source, content, sourceType, pane, active, on
   const findCode = useCodeStore((s) => s.findCode)
   const addMemo = useMemoStore((s) => s.addMemo)
   const removeMemo = useMemoStore((s) => s.removeMemo)
-  const contentMemos = useMemoStore((s) => s.getContentMemosForSource(sourceGuid))
-  const sourceQuotes = useQuoteStore((s) => s.getQuotesForSource(sourceGuid))
+  const contentMemos = useMemoStore(useShallow((s) => s.getContentMemosForSource(sourceGuid)))
+  const sourceQuotes = useQuoteStore(useShallow((s) => s.getQuotesForSource(sourceGuid)))
   const quoteRangesForViewer = useMemo(() =>
     sourceQuotes.map((q) => ({ guid: q.guid, startCp: q.startPosition, endCp: q.endPosition })),
     [sourceQuotes]
@@ -87,6 +92,15 @@ export function TextDocumentPane({ source, content, sourceType, pane, active, on
 
   const [isDragOver, setIsDragOver] = useState(false)
   const [menuHighlight, setMenuHighlight] = useState<{ startCp: number; endCp: number } | null>(null)
+  // An AI Assistance coding being reviewed here: its passage stays
+  // highlighted until it's decided (see AiReviewBar).
+  const reviewing = useAiReviewStore((st) => st.reviewing)
+  const reviewHere = !!reviewing && reviewing.sourceGuid === source.guid && !reviewing.surveyCell
+  const reviewStart = reviewHere ? reviewing!.start : -1
+  const reviewEnd = reviewHere ? reviewing!.end : -1
+  // The same object while the range is the same (a new one each render
+  // would set the highlight again and again).
+  const reviewRange = useMemo(() => (reviewStart >= 0 ? { startCp: reviewStart, endCp: reviewEnd } : null), [reviewStart, reviewEnd])
   const dragCounterRef = useRef(0)
   const scrollTarget = useDocumentStore((s) => s.scrollTarget)
   const clearScrollTarget = useDocumentStore((s) => s.clearScrollTarget)
@@ -433,7 +447,7 @@ export function TextDocumentPane({ source, content, sourceType, pane, active, on
             codes={codes}
             contentMemos={contentMemos}
             quotes={quoteRangesForViewer}
-            externalHighlightRange={menuHighlight}
+            externalHighlightRange={reviewRange ?? menuHighlight}
             onTextSelected={handleTextSelected}
             onMemoClick={openMemo}
             onCodingRightClick={handleRightClick}
@@ -452,7 +466,7 @@ export function TextDocumentPane({ source, content, sourceType, pane, active, on
             codes={codes}
             contentMemos={contentMemos}
             quotes={quoteRangesForViewer}
-            externalHighlightRange={menuHighlight}
+            externalHighlightRange={reviewRange ?? menuHighlight}
             onTextSelected={handleTextSelected}
             onMemoClick={openMemo}
             onCodingRightClick={handleRightClick}

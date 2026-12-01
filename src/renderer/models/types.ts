@@ -10,6 +10,7 @@ import type {
   MemosWindowMessages,
   MemoUpdate,
   PayloadMessage,
+  WindowSender,
   QueryResultsMessages
 } from './window-messages'
 /** Magnolia-specific document folder. The REFI-QDA standard has no
@@ -781,7 +782,7 @@ export interface MagnoliaAPI {
   getCodebookData: () => Promise<CodebookInitData>
   onCodebookData: (callback: (data: CodebookInitData) => void) => () => void
   sendCodebookUpdate: <A extends keyof CodebookMessages>(action: A, ...args: CodebookMessages[A]) => void
-  onCodebookUpdate: (callback: (message: ArgsMessage<CodebookMessages>) => void) => () => void
+  onCodebookUpdate: (callback: (message: ArgsMessage<CodebookMessages>, from: WindowSender) => void) => () => void
   // Welcome window
   sendWelcomeAction: (action: string) => void
   getRecentProjects: () => Promise<{ name: string; path: string }[]>
@@ -789,6 +790,9 @@ export interface MagnoliaAPI {
   onNewProjectAtPath: (callback: (data: { filePath: string; projectName: string }) => void) => () => void
   onFlushAndClose: (callback: () => void) => () => void
   notifyFlushComplete: () => void
+  /** Close the memo windows before another project opens, each asking to
+   *  save its changes first; false if one's Cancel kept it open. */
+  closeMemoWindows: () => Promise<boolean>
   /** The pre-close save failed and the person chose to stay: the close is off. */
   cancelFlush: () => void
   sendFlushHeartbeat: () => void
@@ -799,15 +803,15 @@ export interface MagnoliaAPI {
   getMemoEditData: () => Promise<MemoEditInitData>
   onMemoEditData: (callback: (data: MemoEditInitData) => void) => () => void
   sendMemoUpdate: (memo: MemoUpdate) => void
-  onMemoUpdate: (callback: (memo: MemoUpdate) => void) => () => void
+  onMemoUpdate: (callback: (memo: MemoUpdate, from: WindowSender) => void) => () => void
   sendMemoDelete: (guid: string) => void
-  onMemoDelete: (callback: (guid: string) => void) => () => void
+  onMemoDelete: (callback: (guid: string, from: WindowSender) => void) => () => void
   // Logbook window
   openLogbookWindow: (data: LogbookInitData) => void
   getLogbookData: () => Promise<LogbookInitData>
   onLogbookData: (callback: (data: LogbookInitData) => void) => () => void
   sendLogbookUpdate: <A extends keyof LogbookMessages>(action: A, ...args: LogbookMessages[A]) => void
-  onLogbookUpdate: (callback: (message: ArgsMessage<LogbookMessages>) => void) => () => void
+  onLogbookUpdate: (callback: (message: ArgsMessage<LogbookMessages>, from: WindowSender) => void) => () => void
   // Memos window
   openMemosWindow: (data: MemosWindowData) => void
   /** Refreshes the Memos window if it is open. */
@@ -817,7 +821,7 @@ export interface MagnoliaAPI {
   /** 'edit' (guid), 'show' (guid), 'new' or 'delete' (guids): the main
    *  window acts on them, prompting first while the project is checked out. */
   sendMemosWindowAction: <A extends keyof MemosWindowMessages>(action: A, ...args: MemosWindowMessages[A]) => void
-  onMemosWindowAction: (callback: (message: ArgsMessage<MemosWindowMessages>) => void) => () => void
+  onMemosWindowAction: (callback: (message: ArgsMessage<MemosWindowMessages>, from: WindowSender) => void) => () => void
   /** Brings the main project window to the front. */
   focusMainWindow: () => void
   // Analysis actions — round-trip through main so inline analysis
@@ -828,11 +832,19 @@ export interface MagnoliaAPI {
   exportCsv: (content: string, defaultName: string) => Promise<string | null>
   exportSvg: (content: string, defaultName: string) => Promise<string | null>
   focusWindow: () => void
+  /** Quit, as File → Quit does: the project is saved and memo windows are
+   *  asked about first. Needed because Windows never delivers the menu's
+   *  own Ctrl+Q (utils/menu-keys.ts). */
+  quitApp: () => void
   // Custom window controls (Windows/Linux frameless main window)
   minimizeWindow: () => void
   toggleMaximizeWindow: () => void
   closeWindow: () => void
   isWindowMaximized: () => Promise<boolean>
+  /** Whether this window is full screen, and a toggle for it — what
+   *  View → Full Screen and F11 do (platform/tauri-api.ts). */
+  isFullscreen: () => Promise<boolean>
+  toggleFullscreen: () => Promise<void>
   onWindowMaximizedChanged: (callback: (isMax: boolean) => void) => () => void
   // Software update window (Sparkle-style; opened and driven by the backend)
   getUpdateView: () => Promise<UpdateView | null>
@@ -899,6 +911,7 @@ export interface MagnoliaAPI {
    *  Information (utils/diagnostics.ts). */
   diagnosticsInfo: (filePath: string | null) => Promise<{
     appVersion: string; os: string; arch: string; osVersion: string | null; webview: string | null; projectFileBytes: number | null
+    logFile: string | null
   }>
   /** Ask a yes-or-no question in a native dialog; true for `okLabel`
    *  (default OK). Use this, not window.confirm, whose answer here is a
@@ -932,12 +945,6 @@ export interface MagnoliaAPI {
   mcpClaudeDesktopFound: () => Promise<boolean>
 }
 
-export interface AiToolSpec {
-  name: string
-  description: string
-  schema: Record<string, unknown>
-}
-
 export interface CodebookInitData {
   codes: Code[]
   /** Coded segments per code guid, for the counts in the code list. */
@@ -945,6 +952,11 @@ export interface CodebookInitData {
   /** A code for the Codebook to start renaming (one just added). */
   renameGuid?: string
   theme: string
+  /** The file of the project open in the main window when it sent this
+   *  (absent while it has none): the window sends it back with what it
+   *  sends, and the main window refuses a message for a project that's no
+   *  longer open (see WindowSender). */
+  projectPath?: string
 }
 
 export type MemoType =
@@ -1028,9 +1040,12 @@ export interface MemoEditInitData {
   theme: string
   /** When true, the memo hasn't been persisted yet — save creates it */
   isNew?: boolean
+  /** The file of the project open in the main window when it sent this
+   *  (absent while it has none): the window sends it back with what it
+   *  sends, and the main window refuses a message for a project that's no
+   *  longer open (see WindowSender). */
+  projectPath?: string
 }
-
-export type MemosWindowAction = keyof MemosWindowMessages
 
 export interface MemosWindowData {
   memos: Memo[]
@@ -1040,6 +1055,11 @@ export interface MemosWindowData {
    *  then refused with a prompt in the main window. */
   lockedBy: string | null
   theme: string
+  /** The file of the project open in the main window when it sent this
+   *  (absent while it has none): the window sends it back with what it
+   *  sends, and the main window refuses a message for a project that's no
+   *  longer open (see WindowSender). */
+  projectPath?: string
 }
 
 export interface LogbookEntry {
@@ -1053,6 +1073,11 @@ export interface LogbookEntry {
 export interface LogbookInitData {
   entries: LogbookEntry[]
   theme: string
+  /** The file of the project open in the main window when it sent this
+   *  (absent while it has none): the window sends it back with what it
+   *  sends, and the main window refuses a message for a project that's no
+   *  longer open (see WindowSender). */
+  projectPath?: string
 }
 
 export interface QueryResultsInitData {

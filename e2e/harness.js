@@ -17,7 +17,10 @@
   const origWarn = console.warn
   console.warn = (...a) => {
     const s = a.map(String).join(' ')
-    if (/React|Maximum update depth|act\(/i.test(s)) log('ERROR console.warn: ' + s.slice(0, 400))
+    // "Invalid layout" is react-resizable-panels saying a PanelGroup's
+    // sizes don't add up to 100 (App.tsx equalShares): a real mistake, and
+    // one that only shows in the console, so let it fail the run.
+    if (/React|Maximum update depth|act\(|Invalid layout/i.test(s)) log('ERROR console.warn: ' + s.slice(0, 400))
     origWarn(...a)
   }
   addEventListener('error', (e) => log('ERROR ' + e.message))
@@ -34,7 +37,15 @@
       return !!ok
     },
     /** A module of the app (as the dev server serves it), e.g. t.module('stores/query-store'). */
-    module: (path) => import(location.origin + '/' + path + '.ts'),
+    //  The address the app itself loaded it from: a dev server that has
+    //  reloaded a module since it started serves it as "…?t=<when>", and
+    //  importing the plain address would give a second, separate copy of
+    //  it (a store with nothing in it).
+    module: (path) => {
+      const plain = location.origin + '/' + path + '.ts'
+      const loaded = performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.split('?')[0] === plain).pop()
+      return import(loaded ?? plain)
+    },
     visible: (el) => !!el && el.offsetParent !== null,
     /** Click as a user does: press, release, click. */
     press(el) {
@@ -67,7 +78,8 @@
       // eslint-disable-next-line no-undef
       await spec(t)
     } catch (e) {
-      log('ERROR spec threw: ' + ((e && e.stack) || e))
+      // WebKit's stack is only where it was thrown: the message says what.
+      log('ERROR spec threw: ' + String((e && e.message) || e) + (e && e.stack ? ' at ' + e.stack : ''))
     }
     log('DONE')
     await call('automation_quit')

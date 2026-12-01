@@ -11,6 +11,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import type { PlainTextSelection, Code, Memo } from '../../models/types'
 import { Icon, MEMO_POINT_ICON } from '../Icon'
+import { HIGHLIGHT_RADIUS, highlightFill } from '../../utils/code-highlight'
 import { useTranslation } from 'react-i18next'
 import { joinPageText, pageTextContent } from '../../utils/pdf-page-text'
 
@@ -170,6 +171,12 @@ export function PdfPageRenderer({
   useEffect(() => {
     if (!pdfDocument || !canvasRef.current || !textLayerRef.current) return
     let cancelled = false
+    // The pass's pdf.js work, kept so cleanup can stop it. A zoom starts a
+    // new pass on the same canvas, and pdf.js refuses to draw on a canvas
+    // another render is still using: the new pass would fail and the page
+    // would never get its text layer (so no selecting or coding on it).
+    let renderTask: { promise: Promise<void>; cancel: () => void } | null = null
+    let textLayer: { render: () => Promise<void>; cancel: () => void } | null = null
 
     // Mark the page as not-yet-rendered for the duration of this pass.
     // Without this, a scale change leaves `rendered` at true, and the
@@ -198,7 +205,8 @@ export function PdfPageRenderer({
       setPageSize({ width: viewport.width, height: viewport.height })
 
       // Render canvas
-      await page.render({ canvasContext: ctx, viewport }).promise
+      renderTask = page.render({ canvasContext: ctx, viewport })
+      await renderTask!.promise
       if (cancelled) return
 
       // Build text layer using pdfjs-dist's official TextLayer API, from
@@ -219,13 +227,14 @@ export function PdfPageRenderer({
       textLayerEl.style.setProperty('--total-scale-factor', String(scale))
 
       const pdfjsLib = await import('pdfjs-dist')
-      const textLayer = new pdfjsLib.TextLayer({
+      if (cancelled) return
+      textLayer = new pdfjsLib.TextLayer({
         textContentSource: textContent,
         container: textLayerEl,
         viewport,
       })
 
-      await textLayer.render()
+      await textLayer!.render()
       if (cancelled) return
 
       // Assign data-cpoffset to each rendered span: pdf.js renders one
@@ -247,8 +256,19 @@ export function PdfPageRenderer({
       onRendered?.()
     }
 
-    renderPage()
-    return () => { cancelled = true }
+    renderPage().catch((err) => {
+      // Cancelling a pass rejects its render (RenderingCancelledException)
+      // or text layer (AbortException); that's expected, as is a document
+      // destroyed while the pass waited on it.
+      if (cancelled || err?.name === 'RenderingCancelledException' || err?.name === 'AbortException') return
+      console.error(err)
+    })
+    return () => {
+      cancelled = true
+      // Cancelling frees the canvas at once, so the next pass can draw.
+      renderTask?.cancel()
+      textLayer?.cancel()
+    }
   }, [pdfDocument, pageNumber, pageTextOffset, scale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Render coding highlight overlays + memo/quote wave underlines.
@@ -272,7 +292,7 @@ export function PdfPageRenderer({
     const LINE_TOLERANCE = 4
 
     // Helper: collect and merge rects for a codepoint range into line-wide rects
-    interface Rect { left: number; top: number; right: number; bottom: number }
+    interface Rect { left: number; top: number; right: number; bottom: number; rtl?: boolean }
     function getMergedRects(cpStart: number, cpEnd: number): Rect[] {
       const rawRects: Rect[] = []
       for (const sd of spanData) {
@@ -304,7 +324,8 @@ export function PdfPageRenderer({
           left: left - containerRect.left,
           top: r.top - containerRect.top,
           right: right - containerRect.left,
-          bottom: r.bottom - containerRect.top
+          bottom: r.bottom - containerRect.top,
+          rtl
         })
       }
       if (rawRects.length === 0) return []
@@ -507,23 +528,35 @@ export function PdfPageRenderer({
         prevCp = ev.cp
       }
 
-      // Render each interval
-      for (const iv of intervals) {
+      // Render each interval: a stroke per line, with rounded ends, as in
+      // text documents (CodedTextView). An end where the next interval
+      // carries on (other codes on the same passage) stays square.
+      for (let ii = 0; ii < intervals.length; ii++) {
+        const iv = intervals[ii]
         if (iv.colors.length === 0) continue
         const uniqueColors = [...new Set(iv.colors)]
+        const joinsBefore = ii > 0 && intervals[ii - 1].cpEnd === iv.cpStart
+        const joinsAfter = ii < intervals.length - 1 && intervals[ii + 1].cpStart === iv.cpEnd
+        const rects = getMergedRects(iv.cpStart, iv.cpEnd)
 
-        for (const m of getMergedRects(iv.cpStart, iv.cpEnd)) {
+        for (let ri = 0; ri < rects.length; ri++) {
+          const m = rects[ri]
           const div = document.createElement('div')
 
           const h = m.bottom - m.top + 3
+          // In the line's own direction: a right-to-left line starts on the right.
+          const startR = ri === 0 && joinsBefore ? 0 : HIGHLIGHT_RADIUS
+          const endR = ri === rects.length - 1 && joinsAfter ? 0 : HIGHLIGHT_RADIUS
+          const [leftR, rightR] = m.rtl ? [endR, startR] : [startR, endR]
+          const radius = `border-radius: ${leftR}px ${rightR}px ${rightR}px ${leftR}px;`
 
           if (uniqueColors.length === 1) {
             div.style.cssText = `
               position: absolute;
               left: ${m.left}px; top: ${m.top}px;
               width: ${m.right - m.left}px; height: ${h}px;
-              pointer-events: none; border-radius: 2px;
-              background-color: ${uniqueColors[0]}25;
+              pointer-events: none; ${radius}
+              background-image: ${highlightFill([uniqueColors[0]], 0.145)};
               border-bottom: 2px solid ${uniqueColors[0]};
             `
           } else {
@@ -537,12 +570,11 @@ export function PdfPageRenderer({
               position: absolute;
               left: ${m.left}px; top: ${m.top}px;
               width: ${m.right - m.left}px; height: ${h}px;
-              pointer-events: none;
-              background-color: ${uniqueColors[0]}18;
-              background-image: repeating-linear-gradient(90deg, ${stops});
-              background-size: ${totalWidth}px 2px;
-              background-position: bottom left;
-              background-repeat: repeat-x;
+              pointer-events: none; ${radius}
+              background-image: repeating-linear-gradient(90deg, ${stops}), ${highlightFill([uniqueColors[0]], 0.094)};
+              background-size: ${totalWidth}px 2px, 100% 100%;
+              background-position: bottom left, top left;
+              background-repeat: repeat-x, no-repeat;
             `
           }
 

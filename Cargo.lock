@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "magnolia"
-version = "2.2.0"
+version = "2.3.1"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",

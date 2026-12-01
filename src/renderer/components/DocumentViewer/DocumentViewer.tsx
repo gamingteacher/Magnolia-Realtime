@@ -16,6 +16,7 @@ import { DocumentToolbarContext, DocumentExportButton } from './DocumentToolbar'
 import { sourceTypeFromFilename } from '../../utils/format-registry'
 import { isAnalysisTab, isMapTab, isPreferencesTab, isMergeTab, isAiReviewTab, isQueryBuilderTab, isToolTab, mapGuidFromTabId, isNotebookTab, notebookGuidFromTabId } from '../../utils/tab-ids'
 import { InlineAnalysisTab } from '../Analysis/InlineAnalysisTab'
+import { ToolTabShowingContext } from '../Analysis/use-live-analysis-data'
 import { PreferencesWindow } from '../Preferences/PreferencesWindow'
 import { MergeReviewWindow } from '../Merge/MergeReviewWindow'
 import { useAnalysisTabsStore } from '../../stores/analysis-tabs-store'
@@ -64,6 +65,7 @@ function renderToolTab(tabId: string): React.ReactNode {
 }
 import { InlineRelationshipMap } from '../Analysis/RelationshipMap/InlineRelationshipMap'
 import { AiReviewTab } from '../AI/AiReviewTab'
+import { AiReviewBar } from '../AI/AiReviewBar'
 import { MemoFab } from '../Memos/MemoFab'
 import { Icon, faSquareSplitVertical } from '../Icon'
 import { useTranslation } from 'react-i18next'
@@ -248,7 +250,9 @@ export function DocumentViewer() {
   const activeIsTool = isToolTab(selectedGuid)
 
   return (
-    <div className="panel">
+    <div className="panel" style={{ position: 'relative' }}>
+      {/* Deciding an AI Assistance coding in its document. */}
+      <AiReviewBar />
       {openTabs.length > 0 ? (
         <TabBar
           openTabs={visibleTabs}
@@ -290,7 +294,11 @@ export function DocumentViewer() {
             overflow: 'hidden'
           }}
         >
-          {renderToolTab(id)}
+          {/* Hidden analysis tools hold their data rather than follow
+              every edit (see use-live-analysis-data.ts). */}
+          <ToolTabShowingContext.Provider value={activeIsTool && id === selectedGuid}>
+            {renderToolTab(id)}
+          </ToolTabShowingContext.Provider>
         </div>
       ))}
       {!activeIsTool && (<>

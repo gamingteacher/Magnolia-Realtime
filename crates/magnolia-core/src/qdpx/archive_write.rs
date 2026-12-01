@@ -1,9 +1,10 @@
 //! Atomic .qdpx writing.
 //!
 //! The archive streams into a sibling temp file which is fsynced and then
-//! renamed over the target. The rename is atomic on every platform, so a
-//! crash or quit mid-save can never leave a half-written project behind —
-//! worst case is a stray `.tmp` beside an intact original.
+//! renamed over the target (`util::replace_file`). The rename is atomic on
+//! every platform, so a crash or quit mid-save can never leave a
+//! half-written project behind — worst case is a stray `.tmp` beside an
+//! intact original.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -140,9 +141,24 @@ impl AtomicZip {
                 .finish()
                 .map_err(std::io::Error::other)?;
             let file = writer.into_inner().map_err(|e| e.into_error())?;
+            // The new file takes the old one's permissions, so a project
+            // shared through a group-writable folder stays writable by the
+            // group (the temp file was made with the default ones). Owner
+            // and group can't be carried over without privileges: the file
+            // becomes the saver's, as any program's atomic save makes it.
+            // Only the read/write/execute bits, and the owner can always
+            // write it (the project lock is written into it in place). And
+            // never at the cost of the save: macOS refuses the sticky bit on
+            // a file, and some network and FAT volumes refuse any change.
+            #[cfg(unix)]
+            if let Ok(meta) = std::fs::metadata(&self.target) {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = (meta.permissions().mode() & 0o777) | 0o200;
+                let _ = file.set_permissions(std::fs::Permissions::from_mode(mode));
+            }
             file.sync_all()?;
             drop(file);
-            std::fs::rename(&self.tmp, &self.target)
+            crate::util::replace_file(&self.tmp, &self.target)
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(&self.tmp);

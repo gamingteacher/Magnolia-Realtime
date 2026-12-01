@@ -123,6 +123,17 @@ describe('notebooks in the document store', () => {
     const moved = useDocumentStore.getState().sources.find((s) => s.guid === guid)!.selections.find((s) => s.guid === sel)!
     expect([moved.startPosition, moved.endPosition]).toEqual([12, 17])
   })
+
+  it('leaves the documents as they were when typing moves no coding', () => {
+    const nb = useDocumentStore.getState().addFolder('NB', null, 'notebook')
+    const guid = useDocumentStore.getState().addNote(nb)
+    useDocumentStore.getState().applyTranscriptEdit(guid, 'The queue was long.')
+    useDocumentStore.getState().addSelection(guid, 4, 9, 'queue')
+    const before = useDocumentStore.getState().sources
+    useDocumentStore.getState().applyTranscriptEdit(guid, 'The queue was long. Then')
+    expect(useDocumentStore.getState().sources).toBe(before)
+    expect(useDocumentStore.getState().sourceContents[guid]).toBe('The queue was long. Then')
+  })
 })
 
 describe('note formatting', () => {
@@ -187,6 +198,9 @@ describe('notes in the Document Selector', () => {
   it('are their own document type', () => {
     expect(categoryOfSource({ name: '261027 14:32 - Market.mp3', sourceType: 'note' })).toBe('note')
     expect(categoryOfSource({ name: 'interview.txt' })).toBe('document')
+    // A video imported as .avi by 2.2 or earlier: .avi is no longer an
+    // import format, but the stored type still says what it is.
+    expect(categoryOfSource({ name: 'Interview.avi', sourceType: 'video' })).toBe('video')
   })
 })
 

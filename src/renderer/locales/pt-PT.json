@@ -64,6 +64,7 @@
       "copy": "Copiar",
       "paste": "Colar",
       "selectAll": "Selecionar tudo",
+      "fullScreen": "Ecrã inteiro",
       "codes": "Códigos",
       "newCode": "Novo código",
       "codebook": "Livro de códigos",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "{{name}} tem agora o controlo do projeto",
       "openAnyway": "Abrir mesmo assim",
       "closeAnyway": "Fechar mesmo assim",
+      "replaceTitle": "«{{name}}» já existe. Pretende substituí-lo?",
+      "replaceMessage": "Já existe um ficheiro com o mesmo nome em «{{folder}}». Substituí-lo irá substituir o conteúdo atual.",
+      "replace": "Substituir",
       "cancel": "Cancelar"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Não foi possível abrir o projeto: {{detail}}",
       "qdpxNoProject": "Ficheiro QDPX inválido: falta o project.qde",
       "qdpxUnreadableProject": "Ficheiro QDPX inválido: não é possível ler o project.qde",
+      "qdpxTextTooLarge": "Este projeto contém num só lugar («{{entry}}») mais texto do que o Magnolia consegue abrir: mais de 512 MB. Nada no projeto foi alterado.",
       "invalidProjectXml": "XML do projeto inválido: {{detail}}",
       "notAProject": "XML do projeto inválido: o elemento raiz não é <Project>",
       "invalidCodebookXml": "XML do livro de códigos inválido: {{detail}}",
@@ -195,13 +200,16 @@
         "missingFiles_one": "O Magnolia não vai guardar “{{file}}”: o conteúdo de {{count}} documento importado não foi encontrado ({{names}}). Ele não estava na memória, no cache temporário nem no ficheiro do projeto, então guardar agora o deixaria vazio. Importe o documento de novo e tente outra vez.",
         "missingFiles_many": "O Magnolia não vai guardar “{{file}}”: o conteúdo de {{count}} documentos importados não foi encontrado ({{names}}). Eles não estavam na memória, no cache temporário nem no ficheiro do projeto, então guardar agora os deixaria vazios. Importe os documentos de novo e tente outra vez.",
         "missingFiles_other": "O Magnolia não vai guardar “{{file}}”: o conteúdo de {{count}} documentos importados não foi encontrado ({{names}}). Eles não estavam na memória, no cache temporário nem no ficheiro do projeto, então guardar agora os deixaria vazios. Importe os documentos de novo e tente outra vez.",
-        "newerFormat": "“{{file}}” foi guardado por uma versão mais recente do Magnolia ({{savedBy}}). Esta versão pode mostrá-lo, mas não guardá-lo, para que nada do que a versão mais recente acrescentou se perca. Atualize o Magnolia para trabalhar neste projeto."
+        "newerFormat": "“{{file}}” foi guardado por uma versão mais recente do Magnolia ({{savedBy}}). Esta versão pode mostrá-lo, mas não guardá-lo, para que nada do que a versão mais recente acrescentou se perca. Atualize o Magnolia para trabalhar neste projeto.",
+        "badGuid": "O Magnolia não vai guardar “{{file}}”: o documento “{{name}}” tem um identificador ({{guid}}) em falta, inválido ou partilhado com outro documento, pelo que não pode ser guardado em segurança. Volte a abrir o projeto e tente novamente.",
+        "badExtension": "O Magnolia não vai guardar “{{file}}”: o documento “{{name}}” tem um tipo de ficheiro (“{{ext}}”) que não pode ser guardado em segurança. Volte a abrir o projeto e tente novamente."
       },
       "typesetFailed": "O Magnolia não conseguiu paginar este documento. Experimente guardá-lo novamente no programa de origem, ou guardá-lo como PDF e importar esse ficheiro.",
       "save": {
         "noPermission": "O Magnolia não tem permissão para alterar o ficheiro do projeto nem a pasta onde está. Verifique se a pasta não está bloqueada nem é só de leitura, ou guarde uma cópia noutro local.",
         "diskFull": "Não há espaço livre suficiente no disco. Liberte algum espaço e tente novamente.",
-        "notFound": "Não é possível encontrar a pasta do projeto. Pode ter sido movida ou mudado de nome, ou estar num disco que não está ligado."
+        "notFound": "Não é possível encontrar a pasta do projeto. Pode ter sido movida ou mudado de nome, ou estar num disco que não está ligado.",
+        "invalidXml": "O Magnolia não conseguiu gravar este projeto corretamente ({{detail}}), pelo que “{{file}}” ficou como estava. Comunique este problema, por favor."
       },
       "caseCategory": "Caso",
       "documentDescription": "Descrição de {{name}}",
@@ -291,8 +299,6 @@
     "mergeTitle": "Unir outro projeto com este",
     "preferences": "Preferências",
     "updateAvailableTitle": "Há uma nova versão: abra Preferências → Atualizações",
-    "openPreferences": "Abrir Preferências",
-    "openPreferencesUpdate": "Abrir Preferências: atualização disponível",
     "codebook": "Livro de códigos",
     "logbook": "Diário de bordo",
     "memos": "Memos",
@@ -306,15 +312,8 @@
     "manualDescription": "Abra o manual do utilizador do Magnolia no navegador.",
     "licence": "Licença",
     "licenceAttributions": "Licença e atribuições",
-    "licenceDescription": "A licença do Magnolia (EUPL-1.2) e os créditos das bibliotecas incluídas.",
     "donate": "Doar",
     "donateDescription": "O Magnolia é gratuito, mas fazê-lo custa-me dinheiro. Se lhe for útil, considere fazer um donativo para cobrir os meus custos.",
-    "help": "Ajuda",
-    "analyse": "Analisar",
-    "analysisTools": "Ferramentas de análise",
-    "studio": "Estúdio",
-    "studioTitle": "Mostrar ou ocultar os painéis da área de trabalho",
-    "panels": "Painéis",
     "locked": "Bloqueado",
     "lockedTitle": "{{name}} está a trabalhar neste ficheiro desde {{time}}: não tem o controlo. Clique para o assumir.",
     "minimise": "Minimizar",
@@ -401,7 +400,8 @@
     "saving": "A guardar…",
     "clear": "Limpar",
     "discardChanges": "Descartar alterações",
-    "createdOn": "Criado em {{date}}"
+    "createdOn": "Criado em {{date}}",
+    "exportFailed": "Não foi possível exportar o ficheiro.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Encaixar de volta",
@@ -784,7 +784,10 @@
     "unmute": "Ativar som",
     "volumeDown": "Diminuir volume",
     "volume": "Volume",
-    "volumeUp": "Aumentar volume"
+    "volumeUp": "Aumentar volume",
+    "cantPlay": "Não é possível reproduzir esta gravação.",
+    "cantPlayLinux": "O Magnolia reproduz gravações com os codecs GStreamer do sistema. Instale-os (no Debian e no Ubuntu: gstreamer1.0-libav e gstreamer1.0-plugins-good) e volte a abrir o documento.",
+    "cantPlayAppImage": "O AppImage só reproduz os formatos que traz consigo. Instalado a partir do pacote .deb ou .rpm, o Magnolia usa os codecs do sistema, aos quais pode juntar outros."
   },
   "transcript": {
     "switchToCoding": "Mudar para o modo de codificação",
@@ -948,8 +951,7 @@
     "alignLeft": "Alinhar à esquerda",
     "alignCenter": "Centralizar",
     "alignRight": "Alinhar à direita",
-    "fontColour": "Cor do texto",
-    "size": "Tamanho"
+    "fontColour": "Cor do texto"
   },
   "codebook": {
     "title": "Livro de códigos",
@@ -1373,10 +1375,6 @@
       "support": "Apoie o Magnolia",
       "aiAssistance": "Assistência de IA"
     },
-    "toolbarStyle": {
-      "ribbon": "Faixa de opções",
-      "icons": "Ícones"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia escuro",
@@ -1386,9 +1384,6 @@
     "themeHeading": "Tema",
     "default": "(predefinição)",
     "interfaceScale": "Escala da interface",
-    "toolbarStyleHeading": "Estilo da barra de ferramentas",
-    "colour": "Cor",
-    "colourful": "Interface colorida",
     "yourName": "O seu nome",
     "yourNameText": "O seu nome permite que os colegas identifiquem as suas alterações a um projeto ao unir versões diferentes, e é guardado no próprio ficheiro do projeto sempre que for a última pessoa a editá-lo.",
     "enterName": "Introduza o seu nome",
@@ -1431,7 +1426,8 @@
     "supportText1": "O Magnolia é livre e de código aberto, sem anúncios, assinaturas ou dependência da nuvem. Ele é criado e mantido de forma independente. Se ele for útil no seu trabalho, patrocinar o desenvolvimento ajuda a mantê-lo gratuito e financia novos recursos, correções e suporte contínuo.",
     "supportText2": "Pode patrocinar mensalmente ou fazer uma contribuição única através do GitHub Sponsors. A ligação abre no navegador.",
     "createdBy": "O Magnolia foi criado e é mantido pelo Dr. Cale Davis.",
-    "sponsorOnGithub": "Patrocine o Magnolia no GitHub"
+    "sponsorOnGithub": "Patrocine o Magnolia no GitHub",
+    "saveFailed": "O Magnolia não conseguiu guardar as suas preferências, pelo que esta alteração não será mantida da próxima vez que abrir o Magnolia.\n\n{{detail}}"
   },
   "app": {
     "report": "Relatório",
@@ -1457,10 +1453,13 @@
     "noCodesInReport": "Não é possível adicionar códigos a um relatório",
     "noQuotesInQuery": "Não é possível adicionar citações a uma consulta",
     "noAnalysesInQuery": "Não é possível adicionar análises a uma consulta",
-    "projectInfo": "Informações do projeto",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "Largue para importar",
-    "dropToImportHint": "Largue numa pasta em Documentos para importar para essa pasta"
+    "dropToImportHint": "Largue numa pasta em Documentos para importar para essa pasta",
+    "otherProjectWindow": "Essa janela pertence a um projeto que já não está aberto, por isso o que fez nela não foi aplicado aqui. Feche-a e volte a abri-la a partir deste projeto.",
+    "openFailed": "O Magnolia não conseguiu abrir «{{name}}»: {{error}}",
+    "saveUntitledFirst": "«{{name}}» ainda não foi guardado.\n\nGuardar antes de continuar?",
+    "untitledNotSaved": "ainda não foi guardado num ficheiro"
   },
   "analysis": {
     "save": "Guardar análise",
@@ -1813,10 +1812,6 @@
     "exportSvg": "Exportar como SVG",
     "fileName": "mapa-de-relacoes",
     "addText": "Adicionar texto: clique na tela para posicionar o texto",
-    "togglePalette": "Mostrar ou ocultar a paleta",
-    "popBack": "Encaixar de volta na janela principal",
-    "unsavedText": "Este mapa tem alterações não guardadas. O que pretende fazer?",
-    "saveTitle": "Guardar mapa de relações",
     "zoomOut": "Diminuir zoom",
     "zoomIn": "Aumentar zoom",
     "resetZoom": "Redefinir para 100%",
@@ -1824,21 +1819,8 @@
     "map": "Mapa",
     "openMemo": "Abrir o memo anexado",
     "untitledMemo": "Memo sem título",
-    "none": "Nenhum",
-    "filterPlaceholder": "Filtrar...",
-    "sectionDocuments": "Documentos ({{count}})",
-    "sectionSurveys": "Inquéritos ({{count}})",
     "sectionRespondents": "Respondentes ({{count}})",
     "sectionQuestions": "Perguntas ({{count}})",
-    "cells": "Células",
-    "sectionCodes": "Códigos ({{count}})",
-    "sectionQueries": "Consultas ({{count}})",
-    "sectionAnalyses": "Análises ({{count}})",
-    "sectionMemos": "Memos ({{count}})",
-    "project": "Projeto",
-    "unlinked": "Sem vínculo",
-    "analysis": "Análise",
-    "sectionQuotes": "Citações ({{count}})",
     "empty": "Mapa de relações vazio",
     "kind": {
       "document": "DOC.",
@@ -1902,7 +1884,7 @@
   },
   "platform": {
     "altClickMac": "⌥+clique",
-    "altClick": "Alt+clique"
+    "shiftClick": "Shift-clique"
   },
   "codedPdf": {
     "fileName": "{{name}} (codificado)",
@@ -2265,15 +2247,14 @@
       "listLabel": "Alterações propostas",
       "viewFocused": "Focada",
       "viewList": "Lista",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ para mover",
-      "keysList": "↑ ↓ para mover · Espaço para abrir ou fechar · {{approve}} ou Enter para aprovar · {{reject}} ou Delete para recusar"
+      "keysList": "↑ ↓ para mover · → para abrir no documento · Espaço para abrir ou fechar",
+      "back": "Voltar à revisão"
     },
     "apps": {
-      "intro": "Com uma subscrição do Claude, pode usar o Claude Desktop com o Magnolia, sem chave de API: este lê o projeto aberto e sugere alterações, que aprova ou recusa no Magnolia. Outras aplicações compatíveis com o Model Context Protocol (MCP) também funcionam.",
       "allow": "Permitir que as aplicações de IA neste computador usem o Magnolia",
-      "howProjects": "A autorização continua a ser pedida primeiro para cada projeto, no respetivo painel Assistência de IA. O que uma aplicação lê fica listado aí, e as alterações que propõe aguardam no visualizador da Assistência de IA. A aplicação envia o que lê para o seu próprio serviço de IA.",
       "addToClaude": "Adicionar o Magnolia ao Claude Desktop",
       "added": "Adicionado. Feche e volte a abrir o Claude Desktop, e o Magnolia aparece entre os respetivos conectores.",
       "noClaude": "O Claude Desktop não está instalado neste computador.",
@@ -2281,6 +2262,8 @@
       "addFailed": "O Magnolia não conseguiu alterar as definições do Claude Desktop ({{detail}}).",
       "otherApps": "Outras aplicações",
       "otherAppsText": "Nas definições de servidores MCP de outra aplicação, adicione isto:"
-    }
+    },
+    "addedBy": "[Adicionado por {{app}} a {{date}} às {{time}}]",
+    "codedWithAi": "Codificado com Assistência de IA"
   }
 }

@@ -35,22 +35,24 @@ fn read_json(name: &str) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(file(name)).ok()?).ok()
 }
 
-fn write_json(name: &str, v: &Value, pretty: bool) {
+/// Write `name` whole (see write_atomically). A failure is logged and
+/// returned; the file keeps its old contents.
+fn write_json(name: &str, v: &Value, pretty: bool) -> std::io::Result<()> {
     let text = if pretty {
         serde_json::to_string_pretty(v)
     } else {
         serde_json::to_string(v)
     }
     .unwrap_or_default();
-    if let Err(e) = write_atomically(&file(name), text.as_bytes()) {
-        log::warn!("could not save {name}: {e}");
-    }
+    write_atomically(&file(name), text.as_bytes()).inspect_err(|e| log::warn!("could not save {name}: {e}"))
 }
 
 /// Replace `path` with `bytes` all at once: write a temporary file beside
-/// it, flush it to disk, then rename it over. A crash or a full disk leaves
-/// the old file whole rather than half-written (and, for the preferences,
-/// the user's name — the project lock's identity — lost with it).
+/// it, flush it to disk, then move it over (`util::replace_file`, which
+/// waits out another program holding the file open on Windows). A crash or
+/// a full disk leaves the old file whole rather than half-written (and,
+/// for the preferences, the user's name — the project lock's identity —
+/// lost with it).
 fn write_atomically(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -64,7 +66,7 @@ fn write_atomically(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        magnolia_core::util::replace_file(&tmp, path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -80,8 +82,10 @@ pub fn load_preferences() -> Value {
     read_json(PREFS).unwrap_or(Value::Null)
 }
 
-pub fn save_preferences(prefs: &Value) {
-    write_json(PREFS, prefs, true);
+/// Save the preferences; the error, if they couldn't be (the user is told:
+/// a change that isn't saved is gone at the next launch).
+pub fn save_preferences(prefs: &Value) -> std::io::Result<()> {
+    write_json(PREFS, prefs, true)
 }
 
 /// The user's display name, stamped into magnolia-editor.json on save.
@@ -115,7 +119,7 @@ pub fn load_recent_projects() -> Vec<Value> {
 }
 
 fn save_recents(list: &[Value]) {
-    write_json(RECENTS, &Value::Array(list.to_vec()), false);
+    let _ = write_json(RECENTS, &Value::Array(list.to_vec()), false);
 }
 
 pub fn track_recent_project(name: &str, path: &str) {
@@ -126,6 +130,13 @@ pub fn track_recent_project(name: &str, path: &str) {
     list.insert(0, json!({ "name": name, "path": path }));
     list.truncate(10);
     save_recents(&list);
+}
+
+/// Whether `path` is on the recent list, as the welcome window shows it.
+pub fn is_recent_project(path: &str) -> bool {
+    load_recent_projects()
+        .iter()
+        .any(|r| r.get("path").and_then(Value::as_str) == Some(path))
 }
 
 /// Drop entries whose file no longer exists and return the live ones.
@@ -176,7 +187,7 @@ pub fn set_last_import_dir(project: Option<&str>, dir: &Path) {
         .filter(Value::is_object)
         .unwrap_or(json!({}));
     all[project] = dir.to_string_lossy().into();
-    write_json(IMPORT_DIRS, &all, true);
+    let _ = write_json(IMPORT_DIRS, &all, true);
 }
 
 // ── Window layout ──
@@ -194,7 +205,7 @@ pub fn query_results_popped_out() -> bool {
 }
 
 pub fn set_query_results_popped_out(popped_out: bool) {
-    write_json(WINDOW_LAYOUT, &json!({ "queryResultsPoppedOut": popped_out }), true);
+    let _ = write_json(WINDOW_LAYOUT, &json!({ "queryResultsPoppedOut": popped_out }), true);
 }
 
 /// Each remembered window's last size in points (windows.rs).
@@ -208,7 +219,7 @@ pub fn window_sizes() -> serde_json::Map<String, Value> {
 }
 
 pub fn save_window_sizes(sizes: &serde_json::Map<String, Value>) {
-    write_json(WINDOW_SIZES, &Value::Object(sizes.clone()), true);
+    let _ = write_json(WINDOW_SIZES, &Value::Object(sizes.clone()), true);
 }
 
 // ── Updater state ──
@@ -223,7 +234,7 @@ pub fn skipped_version() -> Option<String> {
 }
 
 pub fn set_skipped_version(v: &str) {
-    write_json(UPDATE_STATE, &json!({ "skippedVersion": v }), true);
+    let _ = write_json(UPDATE_STATE, &json!({ "skippedVersion": v }), true);
 }
 
 #[cfg(test)]

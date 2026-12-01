@@ -16,8 +16,6 @@ import {
   faBookOpenText,
   faGitMerge,
   faGear,
-  faChevronsLeft,
-  faChevronsRight,
   faSparkles
 } from './components/Icon'
 import { LicenceDialog } from './components/Licence/LicenceDialog'
@@ -40,7 +38,7 @@ function analysisToolTitle(toolType: string): string | undefined {
   return toolType === 'relationship-map' ? undefined : TOOL_REGISTRY[toolType]?.label
 }
 
-import { useProjectStore, useCheckoutLockedBy, checkoutLockedTitle, isUntitledName } from './stores/project-store'
+import { useProjectStore, useCheckoutLockedBy, checkoutLockedTitle, isUntitledName, editGeneration } from './stores/project-store'
 import { usePreferencesStore } from './stores/preferences-store'
 import { useCodeColourPresets, nextCodeColour } from './utils/code-colours'
 import { useWindowCornerPanels } from './utils/window-corner-panels'
@@ -79,14 +77,12 @@ import { ProjectDetailsDialog } from './components/ProjectDetails/ProjectDetails
 import { FindDialog } from './components/Find/FindDialog'
 import { MemosPane } from './components/Memos/MemosPane'
 import { QuotesPane } from './components/Quotes/QuotesPane'
-import { AnalysisPopover } from './components/Toolbar/AnalysisPopover'
-import { StudioPopover } from './components/Toolbar/StudioPopover'
 import { useAiStore } from './stores/ai-store'
 import { startUndoAfresh } from './stores/undo-store'
 import { installAppListener } from './utils/ai/apps'
-import { HelpPopover, MANUAL_URL, SPONSOR_URL, HELP_ICONS } from './components/Toolbar/HelpPopover'
+import { MANUAL_URL, SPONSOR_URL, HELP_ICONS } from './components/Toolbar/help-links'
 import { PANE_ICONS } from './utils/pane-icons'
-import { RibbonTabs, RibbonBody, useRibbon, scrollRoom, type RibbonButtonDef, type RibbonTabDef } from './components/Toolbar/Ribbon'
+import { RibbonTabs, RibbonBody, useRibbon, type RibbonButtonDef, type RibbonTabDef } from './components/Toolbar/Ribbon'
 import { TOOL_REGISTRY } from './utils/tool-registry'
 import { WindowControls } from './components/Toolbar/WindowControls'
 import type { LogbookInitData, AnalysisToolType, PlainTextSelection, Memo, MemoEditInitData, QueryBuilderTabConfig, ToolConfig } from './models/types'
@@ -99,10 +95,12 @@ import { memosWindowData, sendCodebookData } from './app/other-windows'
 import { describeQuery } from './app/query-description'
 import { useCodebookMessages, useLogbookMessages, useMemoWindowMessages, useQueryBuilderMessages, useQueryResultsWindowMessages, useQueryResultsWindowUpdates, useAnalysisMessages } from './app/window-messages'
 import { useProjectShortcuts } from './app/keyboard-shortcuts'
-import { collectProject } from './app/project-file'
+import { collectProject, projectHasContent } from './app/project-file'
+import { queueSave, savesSettled } from './app/save-queue'
 import { codeAllResults } from './app/code-results'
 import { useLatest } from './utils/use-latest'
 import { errorMessage } from './utils/error-message'
+import { reportExportFailure } from './utils/report-export-failure'
 import type { RelationshipMapConfig } from './components/Analysis/RelationshipMap/types'
 
 // AI apps on this computer (Claude Desktop…) reach the open project
@@ -125,21 +123,46 @@ function isGuardBlocked(r: unknown): r is { guardBlocked: true; message: string 
 }
 
 
-/** Toolbar pill layout: groups a set of related buttons in a row. The
- *  rounded chip background/padding itself (macOS Mail-style) is CSS,
- *  scoped to Icons mode via .app-toolbar-pill in global.css (see
- *  Preferences → Appearance → Toolbar Style). */
-const TOOLBAR_PILL_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center'
+/** Writes the project to `filePath` as the window closes: what went
+ *  wrong, or null once it's saved. Written again when edited while it
+ *  was writing (a few times at most: the window is closing). */
+async function flushProject(filePath: string): Promise<{ error?: string; lockedBy?: string } | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const generation = editGeneration()
+    try {
+      const result = await window.api.saveProject({
+        project: collectProject(),
+        sourceContents: useDocumentStore.getState().sourceContents,
+        filePath,
+        userName: usePreferencesStore.getState().userName.trim() || undefined,
+        allowEmpty: emptySaveAllowed()
+      })
+      // Someone else now holds the lock — same staleness check as
+      // the normal save path. There's no room for a Merge
+      // reconciliation in the middle of closing the window, and
+      // overwriting the other person's already-saved changes would
+      // be far worse, so this is a save that failed: ask.
+      if (isConflict(result)) return { lockedBy: result.marker?.userName || '?' }
+      if (isGuardBlocked(result)) return { error: String(result.message) }
+    } catch (err) {
+      console.error('Pre-close flush failed:', err)
+      return { error: errorMessage(err) }
+    }
+    if (useProjectStore.getState().markSavedAt(generation)) return null
+  }
+  return null
 }
 
-/** Thin divider between two buttons that share a toolbar pill — not
- *  between pills themselves, which are already visually separated by
- *  their own chip background (same convention macOS Mail's toolbar
- *  uses: dividers inside a group, plain gaps between groups). */
-function ToolbarDivider(): JSX.Element {
-  return <div style={{ width: 1, height: 16, background: 'var(--border-color)', margin: '0 4px', flexShrink: 0 }} />
+/** Equal shares of a PanelGroup that add up to exactly 100, the last one
+ *  taking the remainder. react-resizable-panels warns and renormalises if
+ *  a group's defaultSizes don't total 100, and how many panes are in a
+ *  group changes with the View menu, so fixed sizes can only ever be right
+ *  for one combination. The proportions came out right either way (it
+ *  scales them), but the warning drowned out ones that matter. */
+function equalShares(count: number): number[] {
+  if (count < 1) return []
+  const each = Math.floor(100 / count)
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? 100 - each * (count - 1) : each))
 }
 
 /** How often a failing save is retried. */
@@ -300,12 +323,11 @@ function App() {
   // unrelated component to trigger the load first.
   const prefsLoaded = usePreferencesStore((s) => s.loaded)
   const userName = usePreferencesStore((s) => s.userName)
-  const toolbarStyle = usePreferencesStore((s) => s.toolbarStyle)
   const codeColourPresets = useCodeColourPresets()
   useWindowCornerPanels()
   const loadPrefs = usePreferencesStore((s) => s.load)
   useEffect(() => {
-    if (!prefsLoaded) loadPrefs()
+    if (!prefsLoaded) void loadPrefs()
   }, [prefsLoaded, loadPrefs])
 
   // "Newer version available" nudge badge on the toolbar wordmark. State is
@@ -314,7 +336,8 @@ function App() {
   // initial value.
   const [updateBadgeAvailable, setUpdateBadgeAvailable] = useState(false)
   useEffect(() => {
-    window.api.getUpdateBadge().then((s) => setUpdateBadgeAvailable(!!s?.available))
+    // A badge that can't be read stays hidden until the next push.
+    void window.api.getUpdateBadge().then((s) => setUpdateBadgeAvailable(!!s?.available))
     return window.api.onUpdateBadge((s) => setUpdateBadgeAvailable(!!s?.available))
   }, [])
 
@@ -349,34 +372,6 @@ function App() {
   const setActivePanel = (panel: 'documents' | 'codes' | 'viewer' | 'queries'): void => {
     activePanelRef.current = panel
   }
-
-  // Tracks whether the scrollable toolbar (GitHub issue #15, see the
-  // .app-toolbar-scroll comment further down) has more content hidden
-  // off the left/right edge, so the chevron hints can fade in/out to
-  // match — no chevron once you've scrolled all the way to that side.
-  const toolbarScrollRef = useRef<HTMLDivElement>(null)
-  const [toolbarCanScrollLeft, setToolbarCanScrollLeft] = useState(false)
-  const [toolbarCanScrollRight, setToolbarCanScrollRight] = useState(false)
-  const updateToolbarScrollFade = useCallback(() => {
-    const el = toolbarScrollRef.current
-    if (!el) return
-    // Start and end: the gutters swap sides in a right-to-left page.
-    const { start, end } = scrollRoom(el)
-    setToolbarCanScrollLeft(start > 1)
-    setToolbarCanScrollRight(end > 1)
-  }, [])
-  useEffect(() => {
-    const el = toolbarScrollRef.current
-    if (!el) return
-    updateToolbarScrollFade()
-    el.addEventListener('scroll', updateToolbarScrollFade, { passive: true })
-    const resizeObserver = new ResizeObserver(updateToolbarScrollFade)
-    resizeObserver.observe(el)
-    return () => {
-      el.removeEventListener('scroll', updateToolbarScrollFade)
-      resizeObserver.disconnect()
-    }
-  }, [updateToolbarScrollFade])
 
   const projectStore = useProjectStore()
   const documentStore = useDocumentStore()
@@ -585,6 +580,10 @@ function App() {
   // and try to save a half-populated payload. The autosave effect itself
   // owns scheduling; we only own cancellation here.
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Schedules the autosave for the project as it is now (set by the
+   *  autosave effect below): for a save that finished with edits made
+   *  while it was writing, which isDirty, already true, doesn't re-run. */
+  const armAutoSaveRef = useRef<() => void>(() => {})
   const cancelPendingAutoSave = useCallback(() => {
     if (autoSaveTimer.current) {
       clearTimeout(autoSaveTimer.current)
@@ -718,24 +717,29 @@ function App() {
     if (marker && marker.userName !== myName) setCheckoutConflict(marker)
   }, [setCheckoutConflict])
 
-  const handleOpenProject = useCallback(async () => {
-    // Show the native file picker FIRST, before flipping any loading
-    // state, so the picker appears immediately on click. Previously
-    // setLoadProgress fired before the picker IPC, so the loading
-    // overlay rendered first and the picker came up behind / on top —
-    // making it feel like Magnolia stalled before the picker even
-    // opened.
-    const filePath = await window.api.pickProjectFile()
-    if (!filePath) return
-    if (!(await saveBeforeSwitchingRef.current())) return
+  /** Opens the project at `filePath` in place of the one open now (which
+   *  the caller has saved, or the person chose to leave). 'failed' when
+   *  it couldn't be read, or failed part-way; the stores are then emptied
+   *  rather than left half one project and half the other. */
+  const loadProjectFrom = useCallback(async (filePath: string): Promise<'opened' | 'failed'> => {
+    const t = latestT.current
+    // Whether the project open now may be saved empty, should nothing be
+    // opened in its place after all.
+    const emptySaveWasAllowed = emptySaveAllowed()
     loadInProgressRef.current = true
     noteBulkReset()
     cancelPendingAutoSave()
     setLoadProgress({ stage: t('app.opening'), current: 0, total: 0 })
+    let storesChanged = false
     try {
       setMissingBinaries([])
       const data = await window.api.openProjectPath(filePath)
-      if (!data) return
+      if (!data) {
+        // Nothing was opened, and nothing changed: the guard is as it was.
+        if (emptySaveWasAllowed) noteStateMatchesFile()
+        return 'failed'
+      }
+      storesChanged = true
       // Drop any in-memory state from the previous project that wouldn't
       // otherwise get cleared by the per-store setX steps below. We do
       // NOT clearAll on documentStore here: that would leave sources=[]
@@ -743,8 +747,8 @@ function App() {
       // and any pending 2-second autosave timer would then write a
       // partial-empty payload to disk. Clearing only the leftover map
       // tabs is enough to fix the cross-project map-tab leak.
-      documentStore.closeAllToolTabs()
-      documentStore.closeAllToolTabs()
+      useDocumentStore.getState().closeAllToolTabs()
+      useDocumentStore.getState().closeAllToolTabs()
       useRelationshipMapStore.getState().clearAll()
       useAnalysisTabsStore.getState().clearAll()
       const { sourceContents, ...project } = data
@@ -752,7 +756,7 @@ function App() {
         {
           label: t('app.step.projectMetadata'),
           run: () =>
-            projectStore.loadProject({
+            useProjectStore.getState().loadProject({
               name: project.name,
               origin: project.origin,
               description: project.description,
@@ -765,29 +769,29 @@ function App() {
               savedAnalyses: project.savedAnalyses
             })
         },
-        { label: t('app.step.documents'), run: () => documentStore.setSources(project.sources, sourceContents) },
-        { label: t('app.step.folders'), run: () => documentStore.setFolders(project.folders ?? [], project.sourceFolder ?? {}) },
-        { label: t('app.step.codes'), run: () => codeStore.setCodes(project.codes) },
+        { label: t('app.step.documents'), run: () => useDocumentStore.getState().setSources(project.sources, sourceContents) },
+        { label: t('app.step.folders'), run: () => useDocumentStore.getState().setFolders(project.folders ?? [], project.sourceFolder ?? {}) },
+        { label: t('app.step.codes'), run: () => useCodeStore.getState().setCodes(project.codes) },
         {
           label: t('app.step.tags'),
           run: () => {
             // A file from before documents were taken off their tags when
             // removed may still list them.
             const sourceGuids = new Set(project.sources.map((s) => s.guid))
-            tagStore.setTags(tagsWithMembersIn(project.sets, (guid) => sourceGuids.has(guid)))
-            tagStore.setCategories(project.tagCategories ?? [])
+            useTagStore.getState().setTags(tagsWithMembersIn(project.sets, (guid) => sourceGuids.has(guid)))
+            useTagStore.getState().setCategories(project.tagCategories ?? [])
           }
         },
         {
           label: t('app.step.queries'),
           run: () => {
-            queryStore.clearQuery()
-            queryStore.setSavedQueries(project.savedQueries ?? [])
+            useQueryStore.getState().clearQuery()
+            useQueryStore.getState().setSavedQueries(project.savedQueries ?? [])
           }
         },
-        { label: t('app.step.logbook'), run: () => logbookStore.setEntries(project.logbookEntries ?? []) },
+        { label: t('app.step.logbook'), run: () => useLogbookStore.getState().setEntries(project.logbookEntries ?? []) },
         { label: t('app.step.ai'), run: () => useAiStore.getState().setProjectAi(project.ai) },
-        { label: t('app.step.memos'), run: () => memoStore.setMemos(project.memos ?? []) },
+        { label: t('app.step.memos'), run: () => useMemoStore.getState().setMemos(project.memos ?? []) },
         { label: t('app.step.quotes'), run: () => useQuoteStore.getState().setQuotes(project.quotes ?? []) },
         // Tabs runs LAST so it can validate ids against every store
         // populated above (sources, savedAnalyses, etc.).
@@ -814,14 +818,67 @@ function App() {
       setNotKept(data.notKept ?? null)
       setNotKeptOpen(notKeptKinds(data.notKept ?? null).length > 0)
       applyCheckoutInfo(data)
-      if (data.filePath) {
-        window.api.trackRecentProject(project.name, data.filePath)
+      window.api.trackRecentProject(project.name, data.filePath ?? filePath)
+      return 'opened'
+    } catch (err) {
+      console.error('Failed to open project:', err)
+      if (storesChanged) {
+        // Failed part-way: the stores hold some of each project, and the
+        // project store may already name the new file, marked edited. Left
+        // so, the autosave would write that mixture over it. Empty them
+        // instead, as a new project with no file (nothing is saved).
+        useDocumentStore.getState().clearAll()
+        useCodeStore.getState().clearAll()
+        useTagStore.getState().clearAll()
+        useQueryStore.getState().clearAll()
+        useLogbookStore.getState().clearAll()
+        useMemoStore.getState().clearAll()
+        useQuoteStore.getState().clearAll()
+        useRelationshipMapStore.getState().clearAll()
+        useAnalysisTabsStore.getState().clearAll()
+        useAiStore.getState().clearAll()
+        useProjectStore.getState().createNewProject()
+        noteStateMatchesFile()
+        startUndoAfresh()
+        setNotKept(null)
+        setMissingBinaries([])
+      } else if (emptySaveWasAllowed) {
+        noteStateMatchesFile()
       }
+      const name = filePath.split(/[/\\]/).pop()?.replace(/\.qdpx$/i, '') || filePath
+      void window.api.showMessage(t('app.openFailed', { name, error: errorMessage(err) }), 'warning')
+      return 'failed'
     } finally {
       setLoadProgress(null)
       liftLoadSuppression()
     }
-  }, [cancelPendingAutoSave, t, documentStore, applyCheckoutInfo, projectStore, codeStore, tagStore, queryStore, logbookStore, memoStore, restoreTabState, liftLoadSuppression])
+  }, [cancelPendingAutoSave, latestT, applyCheckoutInfo, restoreTabState, liftLoadSuppression])
+
+  /** Opens another project: the one open now is saved first (or the person
+   *  chooses to leave it). Should the new one fail part-way, the one that
+   *  was open is opened again. */
+  const switchToProject = useCallback(async (filePath: string): Promise<void> => {
+    if (!(await saveBeforeSwitchingRef.current())) return
+    const previous = useProjectStore.getState().filePath
+    const outcome = await loadProjectFrom(filePath)
+    if (outcome === 'failed' && previous && previous !== filePath && !useProjectStore.getState().filePath) {
+      await loadProjectFrom(previous)
+    }
+  }, [loadProjectFrom])
+  // For the open-recent-project listener, registered once.
+  const switchToProjectRef = useLatest(switchToProject)
+
+  const handleOpenProject = useCallback(async () => {
+    // Show the native file picker FIRST, before flipping any loading
+    // state, so the picker appears immediately on click. Previously
+    // setLoadProgress fired before the picker IPC, so the loading
+    // overlay rendered first and the picker came up behind / on top —
+    // making it feel like Magnolia stalled before the picker even
+    // opened.
+    const filePath = await window.api.pickProjectFile()
+    if (!filePath) return
+    await switchToProject(filePath)
+  }, [switchToProject])
 
   // Set by the auto-checkout-on-first-edit effect (further down) for the
   // duration of its own checkOutProject call, cleared when it resolves.
@@ -830,7 +887,12 @@ function App() {
   // that sets it) so it's in scope above handleSaveProject's definition.
   const pendingAutoCheckOutRef = useRef<Promise<void> | null>(null)
 
-  const handleSaveProject = useCallback(async (opts: { quiet?: boolean } = {}): Promise<SaveOutcome> => {
+  const handleSaveProject = useCallback((opts: { quiet?: boolean } = {}): Promise<SaveOutcome> => queueSave(async (): Promise<SaveOutcome> => {
+    // One save at a time (see save-queue.ts), each collecting the project
+    // when its turn comes. And read the store afresh rather than from this
+    // render: a save queued behind another may run after the first save of
+    // a new project has given it its file.
+    const projectStore = useProjectStore.getState()
     // A save can fire from multiple independent triggers for the exact
     // same edit — the debounced autosave timer, or a manual Cmd+S the
     // user happens to hit right after editing — and neither one waits on
@@ -875,6 +937,8 @@ function App() {
     // whoever edits it next (even a different user) to claim silently,
     // with no conflict prompt to either side.
     const hadFilePath = !!projectStore.filePath
+    // Edits from here on aren't in what's written (see markSavedAt).
+    const generation = editGeneration()
     const project = collectProject()
     // Renderer-side safety guard: refuse to overwrite an existing file on
     // disk with an all-empty payload when we've previously seen data in
@@ -883,7 +947,7 @@ function App() {
     try {
       result = await window.api.saveProject({
         project,
-        sourceContents: documentStore.sourceContents,
+        sourceContents: useDocumentStore.getState().sourceContents,
         filePath: projectStore.filePath ?? undefined,
         userName: usePreferencesStore.getState().userName.trim() || undefined,
         allowEmpty: emptySaveAllowed()
@@ -923,12 +987,13 @@ function App() {
       setSaveFailure(null)
       noteStateMatchesFile()
       projectStore.setFilePath(result)
-      projectStore.markClean()
+      // Edited while it was writing: still unsaved, so save again soon.
+      if (!projectStore.markSavedAt(generation)) armAutoSaveRef.current()
       // Freshly-imported binaries are now embedded in the .qdpx: graduate their
       // transient overlay handles to durable archive handles so playback no
       // longer depends on the in-memory import overlay surviving.
-      documentStore.promoteImportedBinariesToArchive()
-      window.api.trackRecentProject(projectStore.name, result)
+      useDocumentStore.getState().promoteImportedBinariesToArchive()
+      window.api.trackRecentProject(useProjectStore.getState().name, result)
       if (!hadFilePath) {
         const myName = usePreferencesStore.getState().userName.trim()
         if (myName) {
@@ -942,15 +1007,33 @@ function App() {
       }
     }
     return { ok: true }
-  }, [documentStore, projectStore, t])
+  }), [t])
 
   // Before another project replaces this one: save it, rather than drop
   // whatever the autosave hadn't written yet (an import, a code just
   // applied). If that fails, ask before leaving; false means stay.
   const saveBeforeSwitching = useCallback(async (): Promise<boolean> => {
+    // The memo windows first, as quitting does: each with unsaved changes
+    // asks to save them (into this project, saved below) or keeps it open
+    // and stays here. Left open, they'd belong to a project that's gone,
+    // and their Save was refused there.
+    if (!(await window.api.closeMemoWindows())) return false
+    // A Save sent from a closing window reaches this one as an event, a
+    // moment before the windows are known to have gone: let it land.
+    await new Promise((resolve) => setTimeout(resolve, 100))
     cancelPendingAutoSave()
     const ps = useProjectStore.getState()
-    if (!ps.isDirty || !ps.filePath) return true
+    // A save still writing (Cmd+S on a clean project, a memo's Save, the
+    // retry) must finish before another project takes the stores: when it
+    // finishes it gives the project its file path, and landing after the
+    // new project had loaded, that put the old path on the new project,
+    // whose next autosave then wrote it over the old project's file.
+    if (!ps.isDirty) {
+      await savesSettled()
+      return true
+    }
+    // No file to save it in yet: ask, unless there's nothing in it.
+    if (!ps.filePath) return projectHasContent() ? askAboutUntitledRef.current(false) : true
     let outcome: SaveOutcome
     try {
       outcome = await handleSaveProject({ quiet: true })
@@ -961,6 +1044,8 @@ function App() {
     return window.api.confirmLosingChanges(ps.name, { error: outcome.error, lockedBy: outcome.lockedBy })
   }, [cancelPendingAutoSave, handleSaveProject])
   const saveBeforeSwitchingRef = useRef(saveBeforeSwitching)
+  // Set below, once Save As is defined.
+  const askAboutUntitledRef = useRef<(closing: boolean) => Promise<boolean>>(async () => true)
   useEffect(() => { saveBeforeSwitchingRef.current = saveBeforeSwitching }, [saveBeforeSwitching])
 
   // While saving fails, try again every so often: the autosave only fires
@@ -984,13 +1069,15 @@ function App() {
       await window.api.showMessage(t('newerFormat.cantSave', { savedBy: newerFormat }), 'info')
       return false
     }
-    const project = collectProject()
-    const result = await window.api.saveProjectAs({
-      project,
-      sourceContents: documentStore.sourceContents,
-      currentFilePath: projectStore.filePath ?? undefined,
+    // In turn with the other saves (see save-queue.ts).
+    const projectStore = useProjectStore.getState()
+    const generation = editGeneration()
+    const result = await queueSave(() => window.api.saveProjectAs({
+      project: collectProject(),
+      sourceContents: useDocumentStore.getState().sourceContents,
+      currentFilePath: useProjectStore.getState().filePath ?? undefined,
       allowEmpty: emptySaveAllowed()
-    })
+    }))
     if (isGuardBlocked(result)) {
       // Refused (see the writer's guards): say why, rather than nothing.
       console.warn('[save-project-as guard]', result.message)
@@ -1001,9 +1088,9 @@ function App() {
       setSaveFailure(null)
       noteStateMatchesFile()
       projectStore.setFilePath(result)
-      projectStore.markClean()
-      documentStore.promoteImportedBinariesToArchive()
-      window.api.trackRecentProject(projectStore.name, result)
+      if (!projectStore.markSavedAt(generation)) armAutoSaveRef.current()
+      useDocumentStore.getState().promoteImportedBinariesToArchive()
+      window.api.trackRecentProject(useProjectStore.getState().name, result)
       // Save As always targets a fresh destination path, so — same
       // reasoning as handleSaveProject's first-save claim — there's no
       // "clean→dirty while a filePath already existed" moment for
@@ -1027,7 +1114,20 @@ function App() {
       return true
     }
     return false
-  }, [documentStore, projectStore, t])
+  }, [t])
+
+  // Leaving a project that has no file yet, with work in it: offer Save
+  // As, and failing that, ask before it's lost (nothing else would keep
+  // it: there's no file for the autosave or the close to write). True to
+  // go on.
+  useEffect(() => {
+    askAboutUntitledRef.current = async (closing) => {
+      const ps = useProjectStore.getState()
+      const name = isUntitledName(ps.name) ? t('project.untitled') : ps.name
+      if (await window.api.askConfirm(t('app.saveUntitledFirst', { name }), t('saveFailed.saveAs'))) return handleSaveProjectAs()
+      return window.api.confirmLosingChanges(name, { error: t('app.untitledNotSaved'), closing })
+    }
+  }, [handleSaveProjectAs, t])
 
   // "Check Out Anyway" from the checkout-conflict dialog shown right after
   // opening a project someone else already holds (see applyCheckoutInfo).
@@ -1084,14 +1184,15 @@ function App() {
   const handleWorkOnCopy = useCallback(async () => {
     const filePath = projectStore.filePath
     if (!filePath) return
-    const project = collectProject()
-    const result = await window.api.createProjectCopy({
-      project,
-      sourceContents: documentStore.sourceContents,
+    // In turn with the other saves (see save-queue.ts).
+    const generation = editGeneration()
+    const result = await queueSave(() => window.api.createProjectCopy({
+      project: collectProject(),
+      sourceContents: useDocumentStore.getState().sourceContents,
       currentFilePath: filePath,
       userName: usePreferencesStore.getState().userName.trim(),
       allowEmpty: emptySaveAllowed()
-    })
+    }))
     if (isGuardBlocked(result)) {
       console.warn('[create-project-copy guard]', result.message)
       dismissCheckoutConflict()
@@ -1106,7 +1207,7 @@ function App() {
       // projectStore still reflects the original file's checkout by
       // someone else, now stale for what's on screen.
       projectStore.setCheckoutMarker(null)
-      projectStore.markClean()
+      if (!projectStore.markSavedAt(generation)) armAutoSaveRef.current()
       documentStore.promoteImportedBinariesToArchive()
       window.api.trackRecentProject(projectStore.name, result)
     }
@@ -1171,9 +1272,10 @@ function App() {
   // effect's cleanup cancels any stale timer and, if now unlocked,
   // schedules a fresh one.
   useEffect(() => {
-    if (loadInProgressRef.current) return
-    if (checkoutLockedBy) return
-    if (projectStore.isDirty && projectStore.filePath) {
+    const arm = () => {
+      if (loadInProgressRef.current) return
+      const ps = useProjectStore.getState()
+      if (!ps.isDirty || !ps.filePath) return
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
       autoSaveTimer.current = setTimeout(() => {
         autoSaveTimer.current = null
@@ -1189,9 +1291,13 @@ function App() {
         const ps = useProjectStore.getState()
         const myName = usePreferencesStore.getState().userName.trim()
         if (ps.checkoutMarker && ps.checkoutMarker.userName !== myName) return
-        handleSaveProject()
+        // A failed save reports itself (the save-failure banner).
+        void handleSaveProject()
       }, 2000)
     }
+    armAutoSaveRef.current = arm
+    if (checkoutLockedBy) return
+    arm()
     return () => {
       if (autoSaveTimer.current) {
         clearTimeout(autoSaveTimer.current)
@@ -1253,7 +1359,7 @@ function App() {
   // any media temp file the OS reaps mid-session straight from the archive
   // — the viewers never go blank just because temp was cleaned.
   useEffect(() => {
-    window.api.setActiveProjectPath(projectStore.filePath ?? null)
+    void window.api.setActiveProjectPath(projectStore.filePath ?? null)
   }, [projectStore.filePath])
 
   // Hold the latest handleSaveProject in a ref so callbacks registered
@@ -1323,9 +1429,11 @@ function App() {
     try {
       flushImportSave(await importZoteroItems((path) => window.api.zoteroGet(path), job))
     } catch (err) {
+      // Say so: before, a failed import only reached the console.
       console.error('[zotero-import] failed:', err)
+      void window.api.showMessage(t('zotero.failed', { error: errorMessage(err) }), 'error')
     }
-  }, [flushImportSave, checkoutLockedBy, setCheckoutConflict])
+  }, [flushImportSave, checkoutLockedBy, setCheckoutConflict, t])
 
   const handleImportDocument = useCallback(async () => {
     // Enforced lock: importing adds documents, a mutation — refuse it
@@ -1619,20 +1727,23 @@ function App() {
   useEffect(() => {
     menuActionRef.current = (action) => {
       switch (action) {
+        // New, Open, Save and Import report their own failures (an error
+        // box, the open-failed message, the save-failure banner, the
+        // import dialog's list).
         case 'new-project':
-          handleNewProject()
+          void handleNewProject()
           break
         case 'open-project':
-          handleOpenProject()
+          void handleOpenProject()
           break
         case 'save-project':
-          handleSaveProject()
+          void handleSaveProject()
           break
         case 'save-project-as':
-          handleSaveProjectAs()
+          handleSaveProjectAs().catch((err: unknown) => setSaveFailure(errorMessage(err)))
           break
         case 'import-document':
-          handleImportDocument()
+          void handleImportDocument()
           break
         case 'show-diagnostics':
           setShowDiagnostics(true)
@@ -1645,6 +1756,11 @@ function App() {
           break
         case 'new-code':
           handleNewCode()
+          break
+        // Windows only: its menu's Ctrl+Q never reaches the page, so the
+        // key is answered there and quits the same way the item does.
+        case 'quit':
+          window.api.quitApp()
           break
         case 'new-doc-folder':
           documentStore.addFolder(t('documents.defaultFolderName'))
@@ -1665,13 +1781,16 @@ function App() {
           openLogbook()
           break
         case 'export-codebook':
-          window.api.exportCodebook(codeStore.codes)
+          window.api.exportCodebook(codeStore.codes).catch(reportExportFailure)
           break
         case 'import-codebook':
           window.api.importCodebook().then((imported) => {
             if (imported && imported.length > 0) {
               codeStore.mergeCodes(imported)
             }
+          }).catch((err: unknown) => {
+            console.error('[import-codebook] failed:', err)
+            void window.api.showMessage(t('merge.readFailed', { error: errorMessage(err) }), 'warning')
           })
           break
         case 'analysis-code-cooccurrences':
@@ -1721,10 +1840,16 @@ function App() {
   })
   useEffect(() => window.api.onMenuAction((action) => menuActionRef.current(action)), [])
 
-  useProjectShortcuts(activePanelRef, useCallback(() => {
-    setQueryResultsClosed(false)
-    setShowFindDialog(true)
-  }, []))
+  useProjectShortcuts(
+    activePanelRef,
+    useCallback(() => {
+      setQueryResultsClosed(false)
+      setShowFindDialog(true)
+    }, []),
+    // On Windows the menu's accelerators never reach the page, so the
+    // shortcuts run the same actions the menu items send.
+    useCallback((action: string) => menuActionRef.current(action), [])
+  )
 
   // Update window title with project file name and dirty indicator
   useEffect(() => {
@@ -1749,93 +1874,9 @@ function App() {
 
   // Listen for open-recent-project from welcome screen
   useEffect(() => {
-    const unsub = window.api.onOpenRecentProject(async (filePath) => {
-      const t = latestT.current
-      if (!(await saveBeforeSwitchingRef.current())) return
-      loadInProgressRef.current = true
-      noteBulkReset()
-      cancelPendingAutoSave()
-      setLoadProgress({ stage: t('app.opening'), current: 0, total: 0 })
-      setMissingBinaries([])
-      try {
-        const data = await window.api.openProjectPath(filePath)
-        if (!data) return
-        // Mirror handleOpenProject: drop only the leftover map tabs, not
-        // the whole document store. See that handler for the autosave-
-        // race rationale.
-        useDocumentStore.getState().closeAllToolTabs()
-        useDocumentStore.getState().closeAllToolTabs()
-        useRelationshipMapStore.getState().clearAll()
-        useAnalysisTabsStore.getState().clearAll()
-        const { sourceContents, ...project } = data
-        const steps: { label: string; run: () => void }[] = [
-          {
-            label: t('app.step.projectMetadata'),
-            run: () =>
-              useProjectStore.getState().loadProject({
-                name: project.name,
-                origin: project.origin,
-                description: project.description,
-                users: project.users,
-                creatingUserGUID: project.creatingUserGUID,
-                creationDateTime: project.creationDateTime,
-                modifyingUserGUID: project.modifyingUserGUID,
-                modifiedDateTime: project.modifiedDateTime,
-                filePath: data.filePath,
-                savedAnalyses: project.savedAnalyses
-              })
-          },
-          { label: t('app.step.documents'), run: () => useDocumentStore.getState().setSources(project.sources, sourceContents) },
-          { label: t('app.step.folders'), run: () => useDocumentStore.getState().setFolders(project.folders ?? [], project.sourceFolder ?? {}) },
-          { label: t('app.step.codes'), run: () => useCodeStore.getState().setCodes(project.codes) },
-          {
-            label: t('app.step.tags'),
-            run: () => {
-              const sourceGuids = new Set(project.sources.map((s) => s.guid))
-              useTagStore.getState().setTags(tagsWithMembersIn(project.sets, (guid) => sourceGuids.has(guid)))
-              useTagStore.getState().setCategories(project.tagCategories ?? [])
-            }
-          },
-          {
-            label: t('app.step.queries'),
-            run: () => {
-              useQueryStore.getState().clearQuery()
-              useQueryStore.getState().setSavedQueries(project.savedQueries ?? [])
-            }
-          },
-          { label: t('app.step.logbook'), run: () => useLogbookStore.getState().setEntries(project.logbookEntries ?? []) },
-          { label: t('app.step.ai'), run: () => useAiStore.getState().setProjectAi(project.ai) },
-          { label: t('app.step.memos'), run: () => useMemoStore.getState().setMemos(project.memos ?? []) },
-          { label: t('app.step.quotes'), run: () => useQuoteStore.getState().setQuotes(project.quotes ?? []) },
-          { label: t('app.step.tabs'), run: () => restoreTabState(project.tabState) }
-        ]
-        for (let i = 0; i < steps.length; i++) {
-          setLoadProgress({ stage: t('app.populating', { what: steps[i].label }), current: i + 1, total: steps.length })
-          await new Promise((r) => setTimeout(r, 0))
-          steps[i].run()
-        }
-        // Freshly loaded == matches disk == not dirty. Clear the dirty flag
-        // the setX steps raised so opening a recent project doesn't trigger
-        // a post-load autosave (a needless full-archive rewrite). See the
-        // matching note in the file-picker open path above.
-        useProjectStore.getState().markClean()
-        noteStateMatchesFile()
-        startUndoAfresh()
-        setMissingBinaries(data.missingBinaries ?? [])
-        useProjectStore.getState().setNewerFormat(data.newerFormat?.savedBy ?? null)
-        setNotKept(data.notKept ?? null)
-        setNotKeptOpen(notKeptKinds(data.notKept ?? null).length > 0)
-        applyCheckoutInfo(data)
-        window.api.trackRecentProject(project.name, filePath)
-      } catch (err) {
-        console.error('Failed to open recent project:', err)
-      } finally {
-        setLoadProgress(null)
-        liftLoadSuppression()
-      }
-    })
+    const unsub = window.api.onOpenRecentProject((filePath) => { void switchToProjectRef.current(filePath) })
     return unsub
-  }, [cancelPendingAutoSave, liftLoadSuppression, applyCheckoutInfo, latestT, restoreTabState])
+  }, [switchToProjectRef])
 
   // Hidden flush-on-close: when the main process intercepts the window
   // close, write the current project to disk before letting the window go.
@@ -1852,47 +1893,40 @@ function App() {
     const unsub = window.api.onFlushAndClose(async () => {
       const t = latestT.current
       flushViewPositions()
-      const ps = useProjectStore.getState()
-      if (ps.isDirty && ps.filePath) {
-        const heartbeat = setInterval(() => window.api.sendFlushHeartbeat(), 1000)
-        // Send one immediately so main's watchdog is reset before the
-        // first interval tick (which is a full second away).
-        window.api.sendFlushHeartbeat()
-        try {
-          let why: { error?: string; lockedBy?: string } | null = null
-          try {
-            const result = await window.api.saveProject({
-              project: collectProject(),
-              sourceContents: useDocumentStore.getState().sourceContents,
-              filePath: ps.filePath,
-              userName: usePreferencesStore.getState().userName.trim() || undefined,
-              allowEmpty: emptySaveAllowed()
-            })
-            // Someone else now holds the lock — same staleness check as
-            // the normal save path. There's no room for a Merge
-            // reconciliation in the middle of closing the window, and
-            // overwriting the other person's already-saved changes would
-            // be far worse, so this is a save that failed: ask below.
-            if (isConflict(result)) {
-              why = { lockedBy: result.marker?.userName || '?' }
-            } else if (isGuardBlocked(result)) {
-              why = { error: String(result.message) }
-            }
-          } catch (err) {
-            console.error('Pre-close flush failed:', err)
-            why = { error: errorMessage(err) }
-          }
-          // The changes would be lost: ask first (heartbeats keep the
-          // watchdog away meanwhile). Cancel keeps the window open.
-          if (why && !(await window.api.confirmLosingChanges(ps.name, { ...why, closing: true }))) {
+      const heartbeat = setInterval(() => window.api.sendFlushHeartbeat(), 1000)
+      // Send one immediately so main's watchdog is reset before the
+      // first interval tick (which is a full second away).
+      window.api.sendFlushHeartbeat()
+      try {
+        // Mid-load, the stores hold part of one project and part of the
+        // other: never written. Nothing is lost by not writing: the project
+        // before was saved as the load began, and nothing in the new one
+        // has been edited yet.
+        if (!loadInProgressRef.current) {
+          // A save under way finishes first, so this one comes after it.
+          await savesSettled()
+          let ps = useProjectStore.getState()
+          // No file to write it to: ask (Save As, or close and lose it).
+          if (ps.isDirty && !ps.filePath && projectHasContent() && !(await askAboutUntitledRef.current(true))) {
             window.api.cancelFlush()
-            setSaveFailure(why.error ?? t('saveFailed.lockedBy', { name: why.lockedBy }))
             return
           }
-        } finally {
-          clearInterval(heartbeat)
+          ps = useProjectStore.getState()
+          if (ps.isDirty && ps.filePath) {
+            const why = await queueSave(() => flushProject(ps.filePath!))
+            // The changes would be lost: ask first (heartbeats keep the
+            // watchdog away meanwhile). Cancel keeps the window open.
+            if (why && !(await window.api.confirmLosingChanges(ps.name, { ...why, closing: true }))) {
+              window.api.cancelFlush()
+              setSaveFailure(why.error ?? t('saveFailed.lockedBy', { name: why.lockedBy }))
+              return
+            }
+          }
         }
+      } finally {
+        clearInterval(heartbeat)
       }
+      const ps = useProjectStore.getState()
       // Auto-check-in if this project is STILL checked out under the
       // current user's own name, so a forgotten checkout doesn't strand
       // collaborators. The local checkoutMarker can be stale — there's no
@@ -1995,8 +2029,8 @@ function App() {
   useLogbookMessages()
 
 
-  // ── Ribbon (Toolbar Style "Ribbon") ── Every button runs the same
-  // action as its counterpart in the icon toolbar and its popovers.
+  // ── Ribbon, the toolbar (components/Toolbar/Ribbon.tsx) ── What each
+  // of its buttons runs.
   const lockedReason = checkoutLockedBy ? checkoutLockedTitle(checkoutLockedBy) : undefined
   const toolButton = (toolType: AnalysisToolType): RibbonButtonDef => {
     const def = TOOL_REGISTRY[toolType]
@@ -2109,7 +2143,6 @@ function App() {
     }
   ]
   const ribbon = useRibbon(ribbonTabs)
-  const useRibbonToolbar = toolbarStyle === 'ribbon'
   // The menu handler is registered above useRibbon, so it reaches the
   // ribbon's (stable) toggle through this ref.
   toggleRibbonRef.current = ribbon.toggleCollapsed
@@ -2118,14 +2151,14 @@ function App() {
   // The "Queries" menu item now drives the merged Queries pane (which
   // owns the Saved Queries sidebar + the live results), so its
   // checkmark tracks !queryResultsClosed. "ribbon" drives View → Show
-  // Ribbon, and is left out (greying the item) with the Icons toolbar.
+  // Ribbon.
   useEffect(() => {
     window.api.updatePanelVisibility({
       ...panelVisibility,
       queries: !queryResultsClosed,
-      ...(useRibbonToolbar ? { ribbon: !ribbon.collapsed } : {})
+      ribbon: !ribbon.collapsed
     })
-  }, [panelVisibility, queryResultsClosed, useRibbonToolbar, ribbon.collapsed])
+  }, [panelVisibility, queryResultsClosed, ribbon.collapsed])
 
   return (
     <div
@@ -2144,7 +2177,8 @@ function App() {
         if (e.dataTransfer.files.length === 0) return
         e.preventDefault()
         const paths = Array.from(e.dataTransfer.files).map((f) => window.api.getPathForFile(f)).filter(Boolean)
-        if (paths.length > 0) handleOSFileDrop(paths)
+        // Files that can't be read are listed in the import dialog.
+        if (paths.length > 0) void handleOSFileDrop(paths)
       }}
     >
       <SyncStatusBadge />
@@ -2152,7 +2186,7 @@ function App() {
       {/* ── Toolbar ── */}
       <div
         className="app-toolbar"
-        data-toolbar-style={toolbarStyle}
+        data-toolbar-style="ribbon"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -2164,7 +2198,7 @@ function App() {
           borderBottom: '1px solid var(--border-color)',
           background: 'var(--bg-secondary)',
           flexShrink: 0,
-          height: useRibbonToolbar ? 40 : 54
+          height: 40
         }}
       >
         {/* Left: the Magnolia icon followed by the open project's file
@@ -2182,32 +2216,8 @@ function App() {
             gap: 8
           }}
         >
-          {/* With the ribbon, the logo is the Project Details button on
-              the Home tab instead. */}
-          {!useRibbonToolbar && <div
-            aria-label="Magnolia"
-            // Masked so the icon is themed to the toolbar's icon hue, like
-            // the old wordmark. viewBox 42×49 (~0.857:1) → 21×24 fills the
-            // box with no padding at the original ~24px height.
-            style={{
-              width: 21,
-              height: 24,
-              flexShrink: 0,
-              background: 'var(--text-secondary)',
-              WebkitMaskImage: `url("${magnoliaIconUrl}")`,
-              maskImage: `url("${magnoliaIconUrl}")`,
-              WebkitMaskRepeat: 'no-repeat',
-              maskRepeat: 'no-repeat',
-              WebkitMaskSize: 'contain',
-              maskSize: 'contain',
-              WebkitMaskPosition: 'center',
-              maskPosition: 'center',
-              pointerEvents: 'none'
-            }}
-          />}
-          {useRibbonToolbar ? (
-            // With the ribbon, the Project Details button opens the
-            // project's details, so the name is plain text.
+          {/* The Project Details button (on the ribbon's Home tab) opens
+              the project's details, so the name is plain text. */}
             <span
               style={{
                 color: 'var(--text-primary)',
@@ -2223,39 +2233,6 @@ function App() {
             >
               {projectStore.name}
             </span>
-          ) : (
-          <button
-            type="button"
-            className="app-toolbar-btn"
-            title={t('app.projectInfo')}
-            onClick={() => setShowProjectDetails(true)}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              fontSize: 13,
-              fontWeight: 500,
-              padding: '2px 6px',
-              borderRadius: 'var(--radius-sm)',
-              maxWidth: 240,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              transition: 'background 0.12s, color 0.12s'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--bg-tertiary)'
-              e.currentTarget.style.color = 'var(--text-primary)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent'
-              e.currentTarget.style.color = 'var(--text-secondary)'
-            }}
-          >
-            {projectStore.name}
-          </button>
-          )}
         </div>
 
         {/* Scrollable middle: every other toolbar option, between the
@@ -2263,285 +2240,9 @@ function App() {
             (right). Scrolls horizontally instead of overflowing and
             clipping/overlapping when the window is too narrow to fit
             everything — e.g. tiled or resized small (GitHub issue #15). */}
-        {useRibbonToolbar ? (
           <div style={{ display: 'flex', alignItems: 'stretch', flex: '1 1 auto', minWidth: 0, height: '100%' }}>
             <RibbonTabs ribbon={ribbon} />
           </div>
-        ) : (
-        <div style={{ display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0, height: '100%' }}>
-          {/* Scroll hint gutters: fixed-width slots flanking the scroll
-              track (siblings, not overlays) so the chevron never sits on
-              top of a button's icon — it fades in/out in its own reserved
-              space instead. Each is a flex sibling of .app-toolbar-scroll,
-              not a child, so it can't be swept along by that div's own
-              horizontal scrolling. */}
-          <div
-            style={{
-              flexShrink: 0,
-              width: 36,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              pointerEvents: 'none',
-              opacity: toolbarCanScrollLeft ? 1 : 0,
-              transition: 'opacity 0.15s ease'
-            }}
-          >
-            <Icon icon={faChevronsLeft} style={{ fontSize: 16 }} className="app-toolbar-scroll-hint" />
-          </div>
-          <div
-            ref={toolbarScrollRef}
-            className="app-toolbar-scroll"
-            style={{
-              display: 'flex',
-              flex: '1 1 auto',
-              minWidth: 0,
-              height: '100%',
-              overflowX: 'auto',
-              overflowY: 'hidden'
-            }}
-          >
-          {/* Inner wrapper: margin: 0 auto centers this group within the
-              scroll track whenever it's narrower than the available
-              space (the common case). If it's wider, auto margins
-              collapse to 0 — the group left-aligns and the outer div's
-              overflow-x takes over, so this never fights the #15 fix
-              above by clipping content out the left edge on narrow
-              windows. */}
-          <div className="app-toolbar-scroll-inner" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 auto' }}>
-          <div className="app-toolbar-pill" style={TOOLBAR_PILL_STYLE}>
-          {[
-            { id: 'import', icon: faSquareArrowRightEnter, label: t('toolbar.import'), action: () => handleImportDocument(), locks: true },
-            { id: 'codebook', icon: faBook, label: t('toolbar.codebook'), action: () => openCodebook() },
-            { id: 'logbook', icon: faNotebookPen, label: t('toolbar.logbook'), action: () => openLogbook() },
-            { id: 'memos', icon: PANE_ICONS.memos, label: t('toolbar.memos'), action: () => openMemos() },
-            { id: 'tags', icon: faTags, label: t('toolbar.tags'), action: () => setShowManageDocTags(true) }
-          ].map((item, idx) => {
-            const itemLocked = !!(item as { locks?: boolean }).locks && !!checkoutLockedBy
-            return [
-            idx > 0 ? <ToolbarDivider key={`${item.id}-divider`} /> : null,
-            <button
-              key={item.id}
-              className="app-toolbar-btn"
-              title={itemLocked ? checkoutLockedTitle(checkoutLockedBy!) : (item as { title?: string }).title ?? item.label}
-              onClick={item.action}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 3,
-                padding: '4px 12px',
-                border: 'none',
-                borderRadius: 'var(--radius-sm)',
-                background: 'transparent',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                opacity: itemLocked ? 0.4 : 1,
-                lineHeight: 1,
-                transition: 'background 0.12s, color 0.12s'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'var(--bg-tertiary)'
-                e.currentTarget.style.color = 'var(--text-primary)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'transparent'
-                e.currentTarget.style.color = 'var(--text-secondary)'
-              }}
-            >
-              <Icon icon={item.icon} style={{ fontSize: 20, ...(item as { iconStyle?: React.CSSProperties }).iconStyle }} />
-              <span className="toolbar-label" style={{ fontSize: 9, whiteSpace: 'nowrap', fontWeight: 400 }}>{item.label}</span>
-            </button>
-            ]
-          })}
-          </div>
-
-          {/* Merge gets its own pill, separate from the document-management
-              group above — it acts on the whole project (reconciling two
-              divergent copies), not a single document, so grouping it with
-              Import/Codebook/Logbook/Tags overstated how related it is to
-              them. */}
-          <div className="app-toolbar-pill" style={TOOLBAR_PILL_STYLE}>
-            <button
-              className="app-toolbar-btn"
-              title={t('toolbar.mergeTitle')}
-              onClick={() => handleMergeProject()}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 3,
-                padding: '4px 12px',
-                border: 'none',
-                borderRadius: 'var(--radius-sm)',
-                background: 'transparent',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                lineHeight: 1,
-                transition: 'background 0.12s, color 0.12s'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'var(--bg-tertiary)'
-                e.currentTarget.style.color = 'var(--text-primary)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'transparent'
-                e.currentTarget.style.color = 'var(--text-secondary)'
-              }}
-            >
-              {/* git-merge flipped both ways (180°) — Magnolia's projects
-                  "merge" toward the currently-open project, the reverse
-                  direction of a git merge arrow, hence the flip. */}
-              <Icon icon={faGitMerge} style={{ fontSize: 20, transform: 'scale(-1, -1)' }} />
-              <span className="toolbar-label" style={{ fontSize: 9, whiteSpace: 'nowrap', fontWeight: 400 }}>{t('toolbar.merge')}</span>
-            </button>
-          </div>
-
-          <div className="app-toolbar-pill" style={TOOLBAR_PILL_STYLE}>
-          {/* Query Builder stays as its own top-level button — it's
-              the primary way users move between document inspection
-              and analysis, distinct enough from the seven analysis
-              tools that hiding it inside the popover would feel
-              wrong. */}
-          <button
-            className="app-toolbar-btn"
-            title={t('toolbar.query')}
-            onClick={() => openQueryBuilder()}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 3,
-              padding: '4px 12px',
-              border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              background: 'transparent',
-              cursor: 'pointer',
-              lineHeight: 1,
-              transition: 'background 0.12s'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--bg-tertiary)';
-              (e.currentTarget.querySelector('.toolbar-label') as HTMLElement).style.color = 'var(--text-primary)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
-              (e.currentTarget.querySelector('.toolbar-label') as HTMLElement).style.color = 'var(--text-secondary)'
-            }}
-          >
-            <Icon icon={faMagnifyingGlass} style={{ fontSize: 20 }} />
-            <span className="toolbar-label" style={{ fontSize: 9, whiteSpace: 'nowrap', fontWeight: 400, transition: 'color 0.12s' }}>{t('toolbar.query')}</span>
-          </button>
-
-          <ToolbarDivider />
-
-          {/* Seven analysis tools (Codes in Docs / Results in Docs /
-              Co-Occurrences / Code Frequencies / Code Orders / Word
-              Frequencies / Relationships) collapse behind one
-              "Analysis ▾" button that opens a tile-grid popover.
-              See AnalysisPopover for the popover UI. */}
-          <AnalysisPopover onSelect={(toolType) => openAnalysis(toolType)} />
-          </div>
-
-          <div className="app-toolbar-pill" style={TOOLBAR_PILL_STYLE}>
-          {/* Studio: show/hide the workspace panels. The cross-platform
-              home for the native View menu's panel toggles — on
-              Windows/Linux the frameless window hides the menu bar, so
-              without this a closed panel could never be reopened. */}
-          <StudioPopover
-            panels={[
-              { id: 'documents', label: t('panes.documents'), visible: panelVisibility.documents },
-              { id: 'codes', label: t('panes.codes'), visible: panelVisibility.codes },
-              { id: 'queries', label: t('panes.queries'), visible: !queryResultsClosed },
-              { id: 'memos', label: t('panes.memos'), visible: panelVisibility.memos },
-              { id: 'quotes', label: t('panes.quotes'), visible: panelVisibility.quotes },
-              { id: 'analyses', label: t('panes.analyses'), visible: panelVisibility.analyses },
-            ]}
-            onToggle={(id) => {
-              if (id === 'queries') setQueryResultsClosed((prev) => !prev)
-              else togglePanel(id as PanelId)
-            }}
-          />
-          <ToolbarDivider />
-          {/* Settings: opens the Preferences tab — the entry point the
-              Magnolia wordmark used to provide. Carries the update-available
-              nudge dot (jumps straight to Settings → Updates when set). */}
-          <button
-            className="app-toolbar-btn"
-            title={updateBadgeAvailable ? t('toolbar.updateAvailableTitle') : t('toolbar.preferences')}
-            aria-label={updateBadgeAvailable ? t('toolbar.openPreferencesUpdate') : t('toolbar.openPreferences')}
-            onClick={() => {
-              if (updateBadgeAvailable) requestPreferencesCategory('updates')
-              useDocumentStore.getState().openToolTab(PREFERENCES_TAB_ID)
-            }}
-            style={{
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 3,
-              padding: '4px 12px',
-              border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              background: 'transparent',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              lineHeight: 1,
-              transition: 'background 0.12s, color 0.12s'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--bg-tertiary)'
-              e.currentTarget.style.color = 'var(--text-primary)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent'
-              e.currentTarget.style.color = 'var(--text-secondary)'
-            }}
-          >
-            <Icon icon={faGear} style={{ fontSize: 20 }} />
-            <span className="toolbar-label" style={{ fontSize: 9, whiteSpace: 'nowrap', fontWeight: 400 }}>{t('toolbar.preferences')}</span>
-            {updateBadgeAvailable && (
-              // Update-available nudge dot, anchored to the Settings button.
-              <span
-                aria-hidden
-                style={{
-                  position: 'absolute',
-                  top: 2,
-                  insetInlineEnd: 2,
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: 'var(--accent)',
-                  boxShadow: '0 0 0 2px var(--bg-secondary)',
-                  pointerEvents: 'none'
-                }}
-              />
-            )}
-          </button>
-          <ToolbarDivider />
-          {/* Help: bundles the Licence & Attributions dialog, the online
-              user manual, and a Donate link into one popover — see
-              HelpPopover for the popover UI. */}
-          <HelpPopover onShowLicence={() => setShowLicenceDialog(true)} onShowDiagnostics={() => setShowDiagnostics(true)} />
-          </div>
-          </div>
-          </div>
-          <div
-            style={{
-              flexShrink: 0,
-              width: 36,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              pointerEvents: 'none',
-              opacity: toolbarCanScrollRight ? 1 : 0,
-              transition: 'opacity 0.15s ease'
-            }}
-          >
-            <Icon icon={faChevronsRight} style={{ fontSize: 16 }} className="app-toolbar-scroll-hint" />
-          </div>
-        </div>
-        )}
 
         {/* Far right, pinned: Check Out / Check In, then window controls
             (minimise/maximise/close) on Windows and Linux — native traffic
@@ -2567,11 +2268,9 @@ function App() {
           <WindowControls />
         </div>
       </div>
-      {useRibbonToolbar && (
-        <div className="ribbon-host">
-          <RibbonBody ribbon={ribbon} />
-        </div>
-      )}
+      <div className="ribbon-host">
+        <RibbonBody ribbon={ribbon} />
+      </div>
 
       <PanelGroup direction="vertical" className="app-main-panels" style={{ flex: 1 }}>
         <Panel defaultSize={queryResultsHidden ? 100 : 70} minSize={30}>
@@ -2594,10 +2293,12 @@ function App() {
                   const leftKey = `left-${panelVisibility.documents}-${panelVisibility.codes}`
                   const rh = { height: 1, background: 'var(--border-color)', cursor: 'row-resize' as const }
                   const panels: React.ReactNode[] = []
+                  const shares = equalShares([panelVisibility.documents, panelVisibility.codes].filter(Boolean).length)
+                  let at = 0
                   if (panelVisibility.documents) {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-d" style={rh} />)
                     panels.push(
-                      <Panel key="documents" defaultSize={35} minSize={15}>
+                      <Panel key="documents" defaultSize={shares[at++]} minSize={15}>
                         <div {...inertIf(mergeActive)} style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined} onMouseDown={() => setActivePanel('documents')}>
                           <DocumentBrowser
                             onSurveyImport={queueSurveyImport}
@@ -2613,7 +2314,7 @@ function App() {
                   if (panelVisibility.codes) {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-c" style={rh} />)
                     panels.push(
-                      <Panel key="codes" defaultSize={35} minSize={15}>
+                      <Panel key="codes" defaultSize={shares[at++]} minSize={15}>
                         <div {...inertIf(reportsToolActive || mergeActive)} style={{ height: '100%', opacity: (reportsToolActive || mergeActive) ? 0.62 : 1, pointerEvents: (reportsToolActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : reportsToolActive ? t('app.noCodesInReport') : undefined} onMouseDown={() => setActivePanel('codes')}>
                           <CodeBrowser onNewCode={handleNewCode} onClose={() => closePanel('codes')} />
                         </div>
@@ -2633,7 +2334,9 @@ function App() {
                 }}
               />
             )}
-            <Panel defaultSize={64} minSize={25}>
+            {/* What the side columns leave, so the group adds up to 100
+                with either of them hidden too (see equalShares). */}
+            <Panel defaultSize={100 - (leftHasVisiblePanels ? 18 : 0) - (rightHasVisiblePanels ? 18 : 0)} minSize={25}>
               <div style={{ height: '100%' }} onMouseDown={() => setActivePanel('viewer')}>
                 <DocumentViewer />
               </div>
@@ -2653,10 +2356,12 @@ function App() {
                   const rightKey = `right-${panelVisibility.memos}-${panelVisibility.quotes}-${panelVisibility.analyses}`
                   const rh = { height: 1, background: 'var(--border-color)', cursor: 'row-resize' as const }
                   const panels: React.ReactNode[] = []
+                  const shares = equalShares([panelVisibility.memos, panelVisibility.quotes, panelVisibility.analyses].filter(Boolean).length)
+                  let at = 0
                   if (panelVisibility.memos) {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-m" style={rh} />)
                     panels.push(
-                      <Panel key="memos" defaultSize={33} minSize={15}>
+                      <Panel key="memos" defaultSize={shares[at++]} minSize={15}>
                         <div {...inertIf(mergeActive)} style={{ height: '100%', opacity: mergeActive ? 0.62 : 1, pointerEvents: mergeActive ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : undefined}>
                           <MemosPane onClose={() => closePanel('memos')} />
                         </div>
@@ -2666,7 +2371,7 @@ function App() {
                   if (panelVisibility.quotes) {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-qt" style={rh} />)
                     panels.push(
-                      <Panel key="quotes" defaultSize={33} minSize={15}>
+                      <Panel key="quotes" defaultSize={shares[at++]} minSize={15}>
                         <div {...inertIf(queryBuilderActive || mergeActive)} style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noQuotesInQuery') : undefined}>
                           <QuotesPane onClose={() => closePanel('quotes')} />
                         </div>
@@ -2676,7 +2381,7 @@ function App() {
                   if (panelVisibility.analyses) {
                     if (panels.length > 0) panels.push(<PanelResizeHandle key="rh-a" style={rh} />)
                     panels.push(
-                      <Panel key="analyses" defaultSize={34} minSize={15}>
+                      <Panel key="analyses" defaultSize={shares[at++]} minSize={15}>
                         <div {...inertIf(queryBuilderActive || mergeActive)} style={{ height: '100%', opacity: (queryBuilderActive || mergeActive) ? 0.62 : 1, pointerEvents: (queryBuilderActive || mergeActive) ? 'none' : undefined, transition: 'opacity 0.15s' }} title={mergeActive ? t('app.mergeBlocks') : queryBuilderActive ? t('app.noAnalysesInQuery') : undefined}>
                           <SavedAnalyses
                             onOpen={openSavedAnalysis}

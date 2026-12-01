@@ -164,6 +164,7 @@
       "copy": "Copy",
       "paste": "Paste",
       "selectAll": "Select All",
+      "fullScreen": "Full Screen",
       "codes": "Codes",
       "newCode": "New Code",
       "codebook": "Codebook",
@@ -220,6 +221,9 @@
       "unsavedLockedBy": "{{name}} has control of the project now",
       "openAnyway": "Open Anyway",
       "closeAnyway": "Close Anyway",
+      "replaceTitle": "“{{name}}” already exists. Do you want to replace it?",
+      "replaceMessage": "A file with the same name already exists in “{{folder}}”. Replacing it will overwrite its current contents.",
+      "replace": "Replace",
       "cancel": "Cancel"
     },
     "import": {
@@ -266,6 +270,7 @@
       "openProject": "Could not open project: {{detail}}",
       "qdpxNoProject": "Invalid QDPX file: missing project.qde",
       "qdpxUnreadableProject": "Invalid QDPX file: unreadable project.qde",
+      "qdpxTextTooLarge": "This project holds more text in one place (“{{entry}}”) than Magnolia can open: over 512 MB. Nothing in the project has been changed.",
       "invalidProjectXml": "Invalid project XML: {{detail}}",
       "notAProject": "Invalid project XML: root element is not <Project>",
       "invalidCodebookXml": "Invalid codebook XML: {{detail}}",
@@ -292,13 +297,16 @@
         "noText_other": "Refusing to overwrite “{{file}}”: the project has {{count}} documents, but none of their text is loaded. This usually means the project didn’t open fully, and saving now would erase the documents’ text. Reopen the project, and if the problem persists, restore it from a backup.",
         "missingFiles_one": "Refusing to save “{{file}}”: the contents of {{count}} imported document couldn’t be found ({{names}}). They weren’t in memory, the temporary cache or the existing project file, so saving now would save it empty. Import the document again and try again.",
         "missingFiles_other": "Refusing to save “{{file}}”: the contents of {{count}} imported documents couldn’t be found ({{names}}). They weren’t in memory, the temporary cache or the existing project file, so saving now would save them empty. Import the documents again and try again.",
-        "newerFormat": "“{{file}}” was saved by a newer version of Magnolia ({{savedBy}}). This version can show it but not save it, so that nothing the newer version added is lost. Update Magnolia to work on this project."
+        "newerFormat": "“{{file}}” was saved by a newer version of Magnolia ({{savedBy}}). This version can show it but not save it, so that nothing the newer version added is lost. Update Magnolia to work on this project.",
+        "badGuid": "Refusing to save “{{file}}”: the document “{{name}}” has an identifier ({{guid}}) that is missing, malformed or shared with another document, so it can’t be stored safely. Reopen the project and try again.",
+        "badExtension": "Refusing to save “{{file}}”: the document “{{name}}” has a file type (“{{ext}}”) that can’t be stored safely. Reopen the project and try again."
       },
       "typesetFailed": "Magnolia couldn’t lay this document out as pages. Try saving it again in the program it came from, or saving it as a PDF and importing that.",
       "save": {
         "noPermission": "Magnolia isn’t allowed to change the project file or the folder it’s in. Check that the folder isn’t locked or read-only, or save a copy somewhere else.",
         "diskFull": "There isn’t enough free space on the disk. Free up some space and try again.",
-        "notFound": "The project’s folder can’t be found. It may have been moved or renamed, or be on a disk that isn’t connected."
+        "notFound": "The project’s folder can’t be found. It may have been moved or renamed, or be on a disk that isn’t connected.",
+        "invalidXml": "Magnolia couldn’t write this project correctly ({{detail}}), so “{{file}}” was left as it was. Please report this problem."
       },
       "caseCategory": "Case",
       "documentDescription": "Description of {{name}}",
@@ -388,8 +396,6 @@
     "mergeTitle": "Merge a project into this one",
     "preferences": "Preferences",
     "updateAvailableTitle": "A new version is available — open Preferences → Updates",
-    "openPreferences": "Open Preferences",
-    "openPreferencesUpdate": "Open Preferences — update available",
     "codebook": "Codebook",
     "logbook": "Logbook",
     "memos": "Memos",
@@ -403,15 +409,8 @@
     "manualDescription": "Open Magnolia's user manual in your browser.",
     "licence": "Licence",
     "licenceAttributions": "Licence & Attributions",
-    "licenceDescription": "Magnolia's licence (EUPL-1.2) and credits for bundled libraries.",
     "donate": "Donate",
     "donateDescription": "Magnolia is free to use, but costs me money to make. If it is useful, please consider donating to cover my costs.",
-    "help": "Help",
-    "analyse": "Analyse",
-    "analysisTools": "Analysis tools",
-    "studio": "Studio",
-    "studioTitle": "Show or hide workspace panels",
-    "panels": "Panels",
     "locked": "Locked",
     "lockedTitle": "{{name}} is working on this file since {{time}} — you don't have control. Click to take over.",
     "minimise": "Minimise",
@@ -498,7 +497,8 @@
     "saving": "Saving…",
     "clear": "Clear",
     "discardChanges": "Discard Changes",
-    "createdOn": "Created {{date}}"
+    "createdOn": "Created {{date}}",
+    "exportFailed": "The file couldn't be exported.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Pop back in",
@@ -861,7 +861,10 @@
     "unmute": "Unmute",
     "volumeDown": "Volume down",
     "volume": "Volume",
-    "volumeUp": "Volume up"
+    "volumeUp": "Volume up",
+    "cantPlay": "This recording can’t be played.",
+    "cantPlayLinux": "Magnolia plays recordings with your system’s GStreamer codecs. Install them (on Debian and Ubuntu: gstreamer1.0-libav and gstreamer1.0-plugins-good), then open the document again.",
+    "cantPlayAppImage": "The AppImage can only play the formats it comes with. Installed from the .deb or .rpm package instead, Magnolia uses your system’s codecs, which you can add to."
   },
   "transcript": {
     "switchToCoding": "Switch to Coding Mode",
@@ -1019,8 +1022,7 @@
     "alignLeft": "Align Left",
     "alignCenter": "Align Center",
     "alignRight": "Align Right",
-    "fontColour": "Font colour",
-    "size": "Size"
+    "fontColour": "Font colour"
   },
   "codebook": {
     "title": "Codebook",
@@ -1428,10 +1430,6 @@
       "support": "Support Magnolia",
       "aiAssistance": "AI Assistance"
     },
-    "toolbarStyle": {
-      "ribbon": "Ribbon",
-      "icons": "Icons"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia Dark",
@@ -1441,9 +1439,6 @@
     "themeHeading": "Theme",
     "default": "(default)",
     "interfaceScale": "Interface Scale",
-    "toolbarStyleHeading": "Toolbar Style",
-    "colour": "Colour",
-    "colourful": "Colourful interface",
     "yourName": "Your Name",
     "yourNameText": "Your name allows colleagues to identify your changes to a project when merging different versions, and is saved into the project file itself whenever you're the last person to edit it.",
     "enterName": "Enter your name",
@@ -1486,7 +1481,8 @@
     "supportText1": "Magnolia is free and open-source, with no ads, subscriptions, or cloud lock-in. It's built and maintained independently. If it's useful in your work, sponsoring its development helps keep it free and funds new features, fixes, and ongoing support.",
     "supportText2": "You can sponsor monthly or make a one-off contribution through GitHub Sponsors. The link opens in your browser.",
     "createdBy": "Magnolia was created by and is maintained by Dr Cale Davis.",
-    "sponsorOnGithub": "Sponsor Magnolia on GitHub"
+    "sponsorOnGithub": "Sponsor Magnolia on GitHub",
+    "saveFailed": "Magnolia couldn’t save your preferences, so this change won’t be kept the next time Magnolia opens.\n\n{{detail}}"
   },
   "app": {
     "report": "Report",
@@ -1512,10 +1508,13 @@
     "noCodesInReport": "Codes can’t be added to a report",
     "noQuotesInQuery": "Quotes can’t be added to a query",
     "noAnalysesInQuery": "Analyses can’t be added to a query",
-    "projectInfo": "Project info",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "Drop to import",
-    "dropToImportHint": "Drop on a folder in Documents to import into that folder"
+    "dropToImportHint": "Drop on a folder in Documents to import into that folder",
+    "otherProjectWindow": "That window belongs to a project that’s no longer open, so what you did in it wasn’t made here. Close it, and open it again from this project.",
+    "openFailed": "Magnolia couldn’t open “{{name}}”: {{error}}",
+    "saveUntitledFirst": "“{{name}}” hasn’t been saved yet.\n\nSave it before going on?",
+    "untitledNotSaved": "it hasn’t been saved as a file yet"
   },
   "analysis": {
     "save": "Save Analysis",
@@ -1848,10 +1847,6 @@
     "exportSvg": "Export as SVG",
     "fileName": "relationship-map",
     "addText": "Add Text — click canvas to place text",
-    "togglePalette": "Toggle palette",
-    "popBack": "Pop back into the main window",
-    "unsavedText": "This map has unsaved changes. What would you like to do?",
-    "saveTitle": "Save Relationship Map",
     "zoomOut": "Zoom out",
     "zoomIn": "Zoom in",
     "resetZoom": "Reset to 100%",
@@ -1859,21 +1854,8 @@
     "map": "Map",
     "openMemo": "Open attached memo",
     "untitledMemo": "Untitled memo",
-    "none": "None",
-    "filterPlaceholder": "Filter...",
-    "sectionDocuments": "Documents ({{count}})",
-    "sectionSurveys": "Surveys ({{count}})",
     "sectionRespondents": "Respondents ({{count}})",
     "sectionQuestions": "Questions ({{count}})",
-    "cells": "Cells",
-    "sectionCodes": "Codes ({{count}})",
-    "sectionQueries": "Queries ({{count}})",
-    "sectionAnalyses": "Analyses ({{count}})",
-    "sectionMemos": "Memos ({{count}})",
-    "project": "Project",
-    "unlinked": "Unlinked",
-    "analysis": "Analysis",
-    "sectionQuotes": "Quotes ({{count}})",
     "empty": "Empty relationship map",
     "kind": {
       "document": "DOC",
@@ -1936,7 +1918,7 @@
   },
   "platform": {
     "altClickMac": "⌥-click",
-    "altClick": "Alt-click"
+    "shiftClick": "Shift-click"
   },
   "codedPdf": {
     "fileName": "{{name}} (coded)",
@@ -2276,15 +2258,14 @@
       "listLabel": "Proposed changes",
       "viewFocused": "Focused",
       "viewList": "List",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ to move",
-      "keysList": "↑ ↓ to move · Space to open or close · {{approve}} or Enter to approve · {{reject}} or Delete to reject"
+      "keysList": "↑ ↓ to move · → to open in its document · Space to open or close",
+      "back": "Back to Review"
     },
     "apps": {
-      "intro": "With a Claude subscription, you can use Claude Desktop with Magnolia, with no API key: it reads the open project and suggests changes, which you approve or deny in Magnolia. Other apps that support the Model Context Protocol (MCP) work too.",
       "allow": "Let AI apps on this computer use Magnolia",
-      "howProjects": "Each project is still asked first, in its AI Assistance pane. What an app reads is listed there, and the changes it proposes wait in the AI Assistance Viewer. The app sends what it reads to its own AI service.",
       "addToClaude": "Add Magnolia to Claude Desktop",
       "added": "Added. Quit and reopen Claude Desktop, and Magnolia appears among its connectors.",
       "noClaude": "Claude Desktop isn't installed on this computer.",
@@ -2292,6 +2273,8 @@
       "addFailed": "Magnolia couldn't change Claude Desktop's settings ({{detail}}).",
       "otherApps": "Other apps",
       "otherAppsText": "In another app's settings for MCP servers, add this:"
-    }
+    },
+    "addedBy": "[Added by {{app}} on {{date}} at {{time}}]",
+    "codedWithAi": "Coded with AI Assistance"
   }
 }

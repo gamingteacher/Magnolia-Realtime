@@ -46,6 +46,11 @@ const IMAGE_MIME: &[(&str, &str)] = &[
     ("gif", "image/gif"),
     ("webp", "image/webp"),
 ];
+/// `avi` is here although Magnolia no longer imports one: versions up to
+/// 2.2 did, so a project may hold one, and it keeps its document, its
+/// transcript and its codings, and is carried forward when the project is
+/// saved. It won't play — it never did outside Linux — and no new one can
+/// be imported.
 const VIDEO_MIME: &[(&str, &str)] = &[
     ("mp4", "video/mp4"),
     ("mov", "video/quicktime"),
@@ -165,7 +170,8 @@ fn take(o: &mut Value, key: &str) -> Option<Value> {
 }
 
 fn json_entry(a: &mut Archive, name: &str) -> Option<Value> {
-    a.read(name).and_then(|b| serde_json::from_slice(&b).ok())
+    a.read_limited(name, super::archive::MAX_TEXT_READ)
+        .and_then(|b| serde_json::from_slice(&b).ok())
 }
 
 pub fn read_qdpx(path: &Path, progress: Option<Progress>) -> Result<Value, String> {
@@ -205,6 +211,9 @@ pub fn read_qdpx(path: &Path, progress: Option<Progress>) -> Result<Value, Strin
         0,
     );
     let xml = zip.read_utf8(&qde).ok_or_else(|| {
+        if !zip.refused_text().is_empty() {
+            return too_big(&qde);
+        }
         crate::message::tr(
             "qdpxUnreadableProject",
             "Invalid QDPX file: unreadable project.qde",
@@ -212,6 +221,7 @@ pub fn read_qdpx(path: &Path, progress: Option<Progress>) -> Result<Value, Strin
         )
     })?;
     let mut project = deserialize_project(&xml)?;
+    give_sources_their_own_guids(&mut project);
     // Saved by a newer Magnolia: shown, but not saved over (see format.rs).
     if let Some(newer) = super::format::newer_format_in(&mut zip) {
         project["newerFormat"] = json!({ "savedBy": newer.saved_by });
@@ -452,9 +462,66 @@ pub fn read_qdpx(path: &Path, progress: Option<Progress>) -> Result<Value, Strin
     ] {
         take(&mut project, k);
     }
+    give_memos_their_own_guids(&mut project);
+    // A text left unread for its size would open empty, and be saved
+    // empty: refuse the project instead, which leaves the file as it is.
+    if let Some(name) = zip.refused_text().first() {
+        return Err(too_big(name));
+    }
     project["sourceContents"] = Value::Object(source_contents);
     project["missingBinaries"] = missing.into();
     Ok(project)
+}
+
+/// The project holds text (`entry`) too big for Magnolia to read.
+fn too_big(entry: &str) -> String {
+    crate::message::tr(
+        "qdpxTextTooLarge",
+        "This project holds more text in one place (“{{entry}}”) than Magnolia can open: over 512 MB. Nothing in the project has been changed.",
+        &[("entry", entry)],
+    )
+}
+
+/// A document's guid names its files in the archive (`sources/<guid>.txt`),
+/// so each needs one of its own: a document with none, or one another
+/// document already has (a fault, or another program's file), gets a new
+/// one, before anything is keyed by it. Otherwise every save of the project
+/// would fail on the clashing file names.
+fn give_sources_their_own_guids(project: &mut Value) {
+    let Some(sources) = project.get_mut("sources").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut seen = HashSet::new();
+    for s in sources.iter_mut().filter(|s| s.is_object()) {
+        let guid = get_str(s, "guid").unwrap_or("").to_string();
+        if guid.is_empty() || !seen.insert(guid) {
+            let fresh = new_guid();
+            seen.insert(fresh.clone());
+            s["guid"] = fresh.into();
+        }
+    }
+}
+
+/// The same for memos, whose text is saved as `sources/<guid>.txt` too:
+/// one with no usable guid, or one a document or another memo already has,
+/// gets a new one.
+fn give_memos_their_own_guids(project: &mut Value) {
+    let mut seen: HashSet<String> = get_arr(project, "sources")
+        .iter()
+        .filter_map(|s| get_str(s, "guid"))
+        .map(|g| normalize_guid(Some(g)))
+        .collect();
+    let Some(memos) = project.get_mut("memos").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for m in memos.iter_mut().filter(|m| m.is_object()) {
+        let guid = normalize_guid(get_str(m, "guid"));
+        if !crate::util::is_entry_safe_guid(&guid) || !seen.insert(guid) {
+            let fresh = new_guid();
+            seen.insert(fresh.clone());
+            m["guid"] = fresh.into();
+        }
+    }
 }
 
 /// Pass 1: attach one source's text / media handle from the archive.
@@ -497,8 +564,10 @@ fn load_source(
             // the archive handle so it plays. Magnolia's side table later
             // overwrites this with richer recorded metadata.
             if let Some(name) = internal.as_ref().filter(|n| zip.has(&in_sources(n))) {
+                // An entry may have no extension, or one Magnolia can't
+                // name a file with: the kind's usual one stands in.
                 let ext = Some(ext_of(name))
-                    .filter(|e| !e.is_empty())
+                    .filter(|e| crate::util::is_safe_ext(e))
                     .unwrap_or_else(|| "m4a".into());
                 obj.insert(
                     "formatData".into(),
@@ -583,8 +652,10 @@ fn load_source(
         }
         "video" if has_path => {
             if let Some(name) = internal.as_ref().filter(|n| zip.has(&in_sources(n))) {
+                // An entry may have no extension, or one Magnolia can't
+                // name a file with: the kind's usual one stands in.
                 let ext = Some(ext_of(name))
-                    .filter(|e| !e.is_empty())
+                    .filter(|e| crate::util::is_safe_ext(e))
                     .unwrap_or_else(|| "mp4".into());
                 obj.insert(
                     "formatData".into(),
@@ -622,8 +693,10 @@ fn load_source(
                 );
             }
             if let Some(name) = internal.as_ref().filter(|n| zip.has(&in_sources(n))) {
+                // An entry may have no extension, or one Magnolia can't
+                // name a file with: the kind's usual one stands in.
                 let ext = Some(ext_of(name))
-                    .filter(|e| !e.is_empty())
+                    .filter(|e| crate::util::is_safe_ext(e))
                     .unwrap_or_else(|| "png".into());
                 obj.insert(
                     "formatData".into(),
@@ -669,7 +742,7 @@ fn restore_side_tables(
         project["ai"] = v;
     }
     if let Some(ext) = json_entry(zip, "magnolia-tags.json") {
-        if let Some(c) = ext.get("categories").filter(|v| truthy(v)) {
+        if let Some(c) = ext.get("categories").filter(|v| v.is_array()) {
             project["tagCategories"] = c.clone();
         }
         if let (Some(meta), Some(sets)) = (
@@ -677,10 +750,16 @@ fn restore_side_tables(
             project.get_mut("sets").and_then(Value::as_array_mut),
         ) {
             for m in meta {
-                let Some(set) = sets.iter_mut().find(|s| s.get("guid") == m.get("guid")) else {
+                let Some(guid) = get_str(m, "guid") else {
                     continue;
                 };
-                let so = set.as_object_mut().unwrap();
+                let Some(so) = sets
+                    .iter_mut()
+                    .find(|s| get_str(s, "guid") == Some(guid))
+                    .and_then(Value::as_object_mut)
+                else {
+                    continue;
+                };
                 for k in ["categoryGuid", "value"] {
                     match m.get(k) {
                         Some(v) => so.insert(k.into(), v.clone()),
@@ -1028,16 +1107,23 @@ fn apply_source_meta(
         }
     }
     if let Some(cells) = meta.get("surveyCellSelections").and_then(Value::as_array) {
+        // Only selections (objects): anything else is from a fault or a
+        // crafted file, and would crash whatever reads them as selections.
         source["selections"]
             .as_array_mut()
             .unwrap()
-            .extend(cells.iter().cloned());
+            .extend(cells.iter().filter(|c| c.is_object()).cloned());
     }
     // Video codings' char anchors (legacy files stored whole lines).
     if let Some(anchors) = meta.get("videoSelectionAnchors").and_then(Value::as_array) {
         let line_offsets = line_start_offsets_with_end(text);
         for sel in source["selections"].as_array_mut().unwrap() {
-            let Some(a) = anchors.iter().find(|a| a.get("guid") == sel.get("guid")) else {
+            // Matched by guid, so an anchor and a selection that both lack
+            // one aren't taken for each other.
+            let Some(guid) = get_str(sel, "guid") else {
+                continue;
+            };
+            let Some(a) = anchors.iter().find(|a| get_str(a, "guid") == Some(guid)) else {
                 continue;
             };
             if let Some(sc) = a.get("startChar").filter(|v| !v.is_null()) {
@@ -1117,7 +1203,7 @@ fn apply_source_meta(
             source["formatData"] = Value::Object(out);
         }
     } else if flag("hasAudioBinary") {
-        let audio_ext = get_nonempty(fd, "audioExt").unwrap_or("audio").to_string();
+        let audio_ext = safe_ext(fd, "audioExt").unwrap_or("audio").to_string();
         let mut resolved =
             Some(audio_ext.clone()).filter(|e| zip.has(&in_sources(&format!("{guid}.{e}"))));
         if resolved.is_none()
@@ -1145,7 +1231,7 @@ fn apply_source_meta(
             source["formatData"] = Value::Object(out);
         }
     } else if flag("hasVideoBinary") {
-        let ext = get_nonempty(fd, "videoExt").unwrap_or("mp4").to_string();
+        let ext = safe_ext(fd, "videoExt").unwrap_or("mp4").to_string();
         let existing = source
             .get("formatData")
             .and_then(Value::as_object)
@@ -1187,7 +1273,7 @@ fn apply_source_meta(
         };
         source["formatData"] = Value::Object(merged);
     } else if flag("hasImageBinary") {
-        let ext = get_nonempty(fd, "imageExt").unwrap_or("png").to_string();
+        let ext = safe_ext(fd, "imageExt").unwrap_or("png").to_string();
         if zip.has(&in_sources(&format!("{guid}.{ext}"))) {
             put(
                 &mut out,
@@ -1199,8 +1285,37 @@ fn apply_source_meta(
             source["formatData"] = Value::Object(out);
         }
     } else {
-        source["formatData"] = fd.clone();
+        source["formatData"] = without_paths(fd);
     }
+}
+
+/// A side table's file extension, if it's one that can name a file.
+fn safe_ext<'a>(fd: &'a Value, key: &str) -> Option<&'a str> {
+    get_nonempty(fd, key).filter(|e| crate::util::is_safe_ext(e))
+}
+
+/// A side table's formatData without paths on disk or odd extensions.
+/// Magnolia writes neither (its binaries are `magnolia-bin://` handles and
+/// the flags above), and a path left in would have the next save copy that
+/// file — any file the user can read — into the project.
+fn without_paths(fd: &Value) -> Value {
+    let Some(o) = fd.as_object() else {
+        return fd.clone();
+    };
+    let kept = o
+        .iter()
+        .filter(|(k, v)| {
+            if k.ends_with("FilePath") {
+                return v.as_str().is_some_and(crate::binary_store::is_binary_handle);
+            }
+            if k.ends_with("Ext") {
+                return v.as_str().is_some_and(crate::util::is_safe_ext);
+            }
+            true
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    Value::Object(kept)
 }
 
 /// Codings of a whole document (a `<Coding>` on the source itself) on a

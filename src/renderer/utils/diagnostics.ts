@@ -42,6 +42,7 @@ interface SystemInfo {
   osVersion: string | null
   webview: string | null
   projectFileBytes: number | null
+  logFile: string | null
 }
 
 const n = (x: number) => x.toLocaleString('en')
@@ -65,12 +66,15 @@ export async function buildDiagnostics(): Promise<string> {
     `Magnolia: ${sys.appVersion ?? 'unknown'}`,
     `System: ${sys.os ?? navigator.platform} ${sys.osVersion ?? ''} (${sys.arch ?? '?'})`.replace(/\s+\(/, ' ('),
     `Web view: ${sys.webview ?? 'unknown'}`,
-    `Language: ${i18n.language} (setting: ${prefs.language}); theme: ${document.documentElement.getAttribute('data-theme') ?? '?'}; toolbar: ${prefs.toolbarStyle}`,
+    `Language: ${i18n.language} (setting: ${prefs.language}); theme: ${document.documentElement.getAttribute('data-theme') ?? '?'}`,
     `Window: ${window.innerWidth} × ${window.innerHeight} at ${window.devicePixelRatio}×`,
     `Project: ${n(docs.sources.length)} documents (${[...kinds].map(([k, c]) => `${k} ${n(c)}`).join(', ') || 'none'}), ` +
       `${n(useCodeStore.getState().flatCodes().length)} codes, ${n(codings)} codings, ${n(useMemoStore.getState().memos.length)} memos, ` +
       `${n(useQueryStore.getState().savedQueries.length)} saved queries, ${n(project.savedAnalyses?.length ?? 0)} saved analyses; file ${size}`,
     `Open tabs: ${docs.openTabs.length}`,
+    // The backend's own log, which the renderer never sees: named so a bug
+    // report can ask for it.
+    `Log file: ${sys.logFile ?? 'unknown'}`,
     '',
     errors.length ? 'Recent errors (oldest first):' : 'Recent errors: none',
     ...errors.map((e) => `${e.at}  ${e.message}`)

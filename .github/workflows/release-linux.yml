@@ -42,7 +42,31 @@ jobs:
       - name: Linux system libraries
         run: |
           sudo apt-get update
+          # The runner image's packages can be behind Ubuntu's: bring them
+          # up to date first, so the AppImage bundles libraries with their
+          # security updates, and the archive still has their source code
+          # (it keeps only current versions' source).
+          sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf libxml2-utils file
+          # The AppImage bundles GStreamer's plugins from here
+          # (bundleMediaFramework): without them it borrows the user's,
+          # which a newer distro's GStreamer can't load, and nothing plays.
+          sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+          # For the bundled libraries' source code (after the build): the
+          # archive's source lines, and Launchpad for versions it has dropped.
+          # GitHub's runners reach the archive through a mirror list
+          # ("deb mirror+file:/etc/apt/apt-mirrors.txt …"), not an address;
+          # newer images may use deb822 .sources files instead.
+          grep -hE '^deb (\[[^]]*\] )?(https?://[^ ]*ubuntu\.com|mirror\+file:)' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null \
+            | sed 's/^deb /deb-src /' | sudo tee /etc/apt/sources.list.d/magnolia-deb-src.list
+          for f in /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] && grep -qE 'ubuntu\.com|mirror\+file:' "$f" || continue
+            sed -E 's/^Types:.*/Types: deb-src/' "$f" | sudo tee -a /etc/apt/sources.list.d/magnolia-deb-src.sources > /dev/null
+          done
+          test -s /etc/apt/sources.list.d/magnolia-deb-src.list || test -s /etc/apt/sources.list.d/magnolia-deb-src.sources \
+            || { echo "::error::No Ubuntu archive lines to add deb-src for"; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y ubuntu-dev-tools
 
       - uses: actions/setup-node@v7
         with:
@@ -59,12 +83,32 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The AppImage bundles just the GStreamer plugins its players use,
+          # which scripts/stage-appimage-gstreamer.mjs links here as Tauri is
+          # about to bundle (all of the system's more than doubled its size),
+          # -bad's among them (the H.264 parser, WebKit's stand-in sinks).
+          GSTREAMER_PLUGINS_DIR: ${{ github.workspace }}/target/appimage-gstreamer/plugins
+          GSTREAMER_INCLUDE_BAD_PLUGINS: '1'
         run: node scripts/release.mjs release linux --no-upload
+
+      # The GPL and LGPL ask that the bundled libraries' source be offered
+      # from the same place as the AppImage: it goes on the release beside it.
+      - name: Collect the source code of the AppImage's libraries
+        run: scripts/collect-appimage-sources.sh target/release/bundle/appimage/Magnolia.AppDir release/Magnolia-linux-x86_64-AppImage-sources.tar
 
       - uses: actions/upload-artifact@v7
         with:
           name: magnolia-linux
-          path: release/Magnolia-linux-*
+          path: |
+            release/Magnolia-linux-*
+            !release/Magnolia-linux-x86_64-AppImage-sources.tar
+          if-no-files-found: error
+
+      # Apart, so the smoke tests don't each download a gigabyte of source.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: magnolia-linux-sources
+          path: release/Magnolia-linux-x86_64-AppImage-sources.tar
           if-no-files-found: error
 
   # Start the AppImage on clean systems. There's no display, so the app
@@ -109,6 +153,26 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/checkout@v7
+        with:
+          path: source
+          sparse-checkout: scripts/check-appimage-media.py
+          sparse-checkout-cone-mode: false
+
+      # Media plays through the AppImage's own GStreamer plugins. Releases
+      # up to 2.2.0 had none, so nothing played on any distro newer than
+      # the one they were built on.
+      - name: Check the AppImage can play audio and video
+        run: |
+          apt-get install -y --no-install-recommends python3
+          ./Magnolia-linux-x86_64.AppImage --appimage-extract > /dev/null
+          export APPDIR="$PWD/squashfs-root"
+          . squashfs-root/apprun-hooks/linuxdeploy-plugin-gstreamer.sh
+          LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib" python3 -I source/scripts/check-appimage-media.py squashfs-root || {
+            echo "::error::The AppImage can't play audio or video on ${{ matrix.image }}"
+            exit 1
+          }
+
   upload:
     needs: smoke
     if: inputs.upload && inputs.check_release == ''
@@ -119,6 +183,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: magnolia-linux
+          path: release
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: magnolia-linux-sources
           path: release
 
       - name: Upload to the draft release

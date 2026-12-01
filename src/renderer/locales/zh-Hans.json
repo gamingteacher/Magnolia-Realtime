@@ -64,6 +64,7 @@
       "copy": "拷贝",
       "paste": "粘贴",
       "selectAll": "全选",
+      "fullScreen": "全屏",
       "codes": "代码",
       "newCode": "新建代码",
       "codebook": "代码本",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "{{name}} 现在控制此项目",
       "openAnyway": "仍然打开",
       "closeAnyway": "仍然关闭",
+      "replaceTitle": "“{{name}}”已存在。要替换它吗?",
+      "replaceMessage": "“{{folder}}”中已有同名文件。替换会覆盖其当前内容。",
+      "replace": "替换",
       "cancel": "取消"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "无法打开项目：{{detail}}",
       "qdpxNoProject": "无效的 QDPX 文件：缺少 project.qde",
       "qdpxUnreadableProject": "无效的 QDPX 文件：无法读取 project.qde",
+      "qdpxTextTooLarge": "此项目在一处(“{{entry}}”)包含的文本超出 Magnolia 能打开的量:超过 512 MB。项目中的内容没有任何改动。",
       "invalidProjectXml": "无效的项目 XML：{{detail}}",
       "notAProject": "无效的项目 XML：根元素不是 <Project>",
       "invalidCodebookXml": "无效的代码本 XML：{{detail}}",
@@ -189,13 +194,16 @@
         "emptyProject": "拒绝用空项目覆盖“{{file}}”（{{size}} 字节）。如果您确实要保存空项目，请使用“项目另存为”。",
         "noText_other": "拒绝覆盖“{{file}}”：项目有 {{count}} 个文档，但其文本均未载入。这通常意味着项目没有完全打开，现在保存会抹去文档的文本。请重新打开项目；如果问题仍然存在，请从备份恢复。",
         "missingFiles_other": "拒绝保存“{{file}}”：找不到 {{count}} 个已导入文档的内容（{{names}}）。它们既不在内存中，也不在临时缓存或现有项目文件中，现在保存会将其保存为空。请重新导入文档后再试。",
-        "newerFormat": "“{{file}}”由较新版本的 Magnolia（{{savedBy}}）保存。此版本可以显示它但不能保存，以免丢失新版本添加的任何内容。请更新 Magnolia 后再处理此项目。"
+        "newerFormat": "“{{file}}”由较新版本的 Magnolia（{{savedBy}}）保存。此版本可以显示它但不能保存，以免丢失新版本添加的任何内容。请更新 Magnolia 后再处理此项目。",
+        "badGuid": "拒绝保存“{{file}}”：文档“{{name}}”的标识符（{{guid}}）缺失、格式错误或与其他文档重复，因此无法安全存储。请重新打开项目后再试。",
+        "badExtension": "拒绝保存“{{file}}”：文档“{{name}}”的文件类型（“{{ext}}”）无法安全存储。请重新打开项目后再试。"
       },
       "typesetFailed": "Magnolia 无法将此文档排版成页面。请尝试在原来的程序中重新存储它，或将其存储为 PDF 后导入该文件。",
       "save": {
         "noPermission": "Magnolia 无权更改项目文件或其所在的文件夹。请检查该文件夹是否已锁定或为只读，或将副本保存到其他位置。",
         "diskFull": "磁盘上没有足够的可用空间。请释放一些空间后重试。",
-        "notFound": "找不到项目所在的文件夹。它可能已被移动或重命名，或位于未连接的磁盘上。"
+        "notFound": "找不到项目所在的文件夹。它可能已被移动或重命名，或位于未连接的磁盘上。",
+        "invalidXml": "Magnolia 无法正确写入此项目（{{detail}}），因此“{{file}}”保持原样。请报告此问题。"
       },
       "caseCategory": "个案",
       "documentDescription": "{{name}} 的描述",
@@ -285,8 +293,6 @@
     "mergeTitle": "将其他项目合并到此项目",
     "preferences": "偏好设置",
     "updateAvailableTitle": "有新版本可用——打开“偏好设置”→“更新”",
-    "openPreferences": "打开偏好设置",
-    "openPreferencesUpdate": "打开偏好设置——有可用更新",
     "codebook": "代码本",
     "logbook": "日志",
     "memos": "备忘录",
@@ -300,15 +306,8 @@
     "manualDescription": "在浏览器中打开 Magnolia 用户手册。",
     "licence": "许可证",
     "licenceAttributions": "许可证与致谢",
-    "licenceDescription": "Magnolia 的许可证（EUPL-1.2）及所含库的致谢。",
     "donate": "捐赠",
     "donateDescription": "Magnolia 可免费使用，但开发它需要我花钱。如果它对您有用，请考虑捐赠以支付我的开销。",
-    "help": "帮助",
-    "analyse": "分析",
-    "analysisTools": "分析工具",
-    "studio": "工作室",
-    "studioTitle": "显示或隐藏工作区窗格",
-    "panels": "窗格",
     "locked": "已锁定",
     "lockedTitle": "{{name}} 自 {{time}} 起正在处理此文件——您没有控制权。点按以接管。",
     "minimise": "最小化",
@@ -395,7 +394,8 @@
     "saving": "正在保存…",
     "clear": "清除",
     "discardChanges": "放弃更改",
-    "createdOn": "创建于 {{date}}"
+    "createdOn": "创建于 {{date}}",
+    "exportFailed": "无法导出文件。\n\n{{detail}}"
   },
   "panel": {
     "popIn": "放回",
@@ -738,7 +738,10 @@
     "unmute": "取消静音",
     "volumeDown": "降低音量",
     "volume": "音量",
-    "volumeUp": "提高音量"
+    "volumeUp": "提高音量",
+    "cantPlay": "无法播放此录音。",
+    "cantPlayLinux": "Magnolia 使用系统的 GStreamer 编解码器播放录音。请安装它们（在 Debian 和 Ubuntu 上为 gstreamer1.0-libav 和 gstreamer1.0-plugins-good），然后重新打开文档。",
+    "cantPlayAppImage": "AppImage 只能播放其自带的格式。若改用 .deb 或 .rpm 软件包安装，Magnolia 会使用系统的编解码器，你可以自行添加。"
   },
   "transcript": {
     "switchToCoding": "切换到编码模式",
@@ -890,8 +893,7 @@
     "alignLeft": "左对齐",
     "alignCenter": "居中",
     "alignRight": "右对齐",
-    "fontColour": "字体颜色",
-    "size": "大小"
+    "fontColour": "字体颜色"
   },
   "codebook": {
     "title": "代码本",
@@ -1283,10 +1285,6 @@
       "support": "支持 Magnolia",
       "aiAssistance": "AI 辅助"
     },
-    "toolbarStyle": {
-      "ribbon": "功能区",
-      "icons": "图标"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia 深色",
@@ -1296,9 +1294,6 @@
     "themeHeading": "主题",
     "default": "（默认）",
     "interfaceScale": "界面缩放",
-    "toolbarStyleHeading": "工具栏样式",
-    "colour": "颜色",
-    "colourful": "彩色界面",
     "yourName": "您的名字",
     "yourNameText": "在合并不同版本时，您的名字能让同事识别您对项目所做的更改；每当您是最后一个编辑项目的人时，它也会保存在项目文件中。",
     "enterName": "输入您的名字",
@@ -1341,7 +1336,8 @@
     "supportText1": "Magnolia 免费开源，没有广告、订阅或云端绑定。它由个人独立开发和维护。如果它对您的工作有用，赞助其开发有助于保持免费，并资助新功能、修复和持续支持。",
     "supportText2": "您可以通过 GitHub Sponsors 按月赞助或一次性捐助。链接将在浏览器中打开。",
     "createdBy": "Magnolia 由 Cale Davis 博士创建并维护。",
-    "sponsorOnGithub": "在 GitHub 上赞助 Magnolia"
+    "sponsorOnGithub": "在 GitHub 上赞助 Magnolia",
+    "saveFailed": "Magnolia 无法保存您的偏好设置，因此下次打开 Magnolia 时不会保留此更改。\n\n{{detail}}"
   },
   "app": {
     "report": "报告",
@@ -1367,10 +1363,13 @@
     "noCodesInReport": "代码无法添加到报告",
     "noQuotesInQuery": "引文无法添加到查询",
     "noAnalysesInQuery": "分析无法添加到查询",
-    "projectInfo": "项目信息",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "松开以导入",
-    "dropToImportHint": "拖放到“文档”中的文件夹上，即可导入到该文件夹"
+    "dropToImportHint": "拖放到“文档”中的文件夹上，即可导入到该文件夹",
+    "otherProjectWindow": "该窗口属于一个已不再打开的项目，因此你在其中所做的操作没有应用到这里。请关闭它，然后从此项目重新打开。",
+    "openFailed": "Magnolia 无法打开“{{name}}”：{{error}}",
+    "saveUntitledFirst": "“{{name}}”尚未保存。\n\n要在继续之前保存吗？",
+    "untitledNotSaved": "它尚未保存为文件"
   },
   "analysis": {
     "save": "保存分析",
@@ -1683,10 +1682,6 @@
     "exportSvg": "导出为 SVG",
     "fileName": "关系地图",
     "addText": "添加文本——点按画布以放置文本",
-    "togglePalette": "显示/隐藏调色板",
-    "popBack": "放回主窗口",
-    "unsavedText": "此地图有未保存的更改。您要怎么做？",
-    "saveTitle": "保存关系地图",
     "zoomOut": "缩小",
     "zoomIn": "放大",
     "resetZoom": "重置为 100%",
@@ -1694,21 +1689,8 @@
     "map": "地图",
     "openMemo": "打开所附备忘录",
     "untitledMemo": "未命名备忘录",
-    "none": "无",
-    "filterPlaceholder": "筛选…",
-    "sectionDocuments": "文档（{{count}}）",
-    "sectionSurveys": "调查（{{count}}）",
     "sectionRespondents": "受访者（{{count}}）",
     "sectionQuestions": "问题（{{count}}）",
-    "cells": "单元格",
-    "sectionCodes": "代码（{{count}}）",
-    "sectionQueries": "查询（{{count}}）",
-    "sectionAnalyses": "分析（{{count}}）",
-    "sectionMemos": "备忘录（{{count}}）",
-    "project": "项目",
-    "unlinked": "未关联",
-    "analysis": "分析",
-    "sectionQuotes": "引文（{{count}}）",
     "empty": "空关系地图",
     "kind": {
       "document": "文档",
@@ -1770,7 +1752,7 @@
   },
   "platform": {
     "altClickMac": "⌥-点按",
-    "altClick": "Alt-点按"
+    "shiftClick": "按住 Shift 点按"
   },
   "codedPdf": {
     "fileName": "{{name}}（已编码）",
@@ -2087,15 +2069,14 @@
       "listLabel": "提议的更改",
       "viewFocused": "聚焦",
       "viewList": "列表",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ 移动",
-      "keysList": "↑ ↓ 移动 · 空格键展开或收起 · {{approve}} 或 Enter 批准 · {{reject}} 或 Delete 拒绝"
+      "keysList": "↑ ↓ 移动 · → 在文档中打开 · 空格键展开或收起",
+      "back": "返回审核"
     },
     "apps": {
-      "intro": "有了 Claude 订阅，您无需 API 密钥即可将 Claude Desktop 与 Magnolia 搭配使用：它会读取打开的项目并建议更改，由您在 Magnolia 中批准或拒绝。其他支持 Model Context Protocol（MCP）的应用也可以使用。",
       "allow": "允许这台电脑上的 AI 应用使用 Magnolia",
-      "howProjects": "每个项目仍会先在其“AI 辅助”窗格中征求您的同意。应用读取的内容会列在那里，它建议的更改则在“AI 辅助”查看器中等待审核。应用会将读取的内容发送到它自己的 AI 服务。",
       "addToClaude": "将 Magnolia 添加到 Claude Desktop",
       "added": "已添加。退出并重新打开 Claude Desktop 后，Magnolia 会出现在其连接器中。",
       "noClaude": "这台电脑上没有安装 Claude Desktop。",
@@ -2103,6 +2084,8 @@
       "addFailed": "Magnolia 无法更改 Claude Desktop 的设置（{{detail}}）。",
       "otherApps": "其他应用",
       "otherAppsText": "在其他应用的 MCP 服务器设置中，添加以下内容："
-    }
+    },
+    "addedBy": "[由 {{app}} 于 {{date}} {{time}} 添加]",
+    "codedWithAi": "借助 AI 辅助编码"
   }
 }

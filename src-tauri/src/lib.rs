@@ -6,6 +6,9 @@ mod access;
 mod automation;
 mod commands;
 mod i18n;
+#[cfg(target_os = "linux")]
+mod linux;
+mod logging;
 mod media;
 mod menu;
 mod print;
@@ -13,19 +16,25 @@ mod state;
 mod storage;
 mod sync;
 mod updater;
+#[cfg(target_os = "windows")]
+mod win32;
 mod windows;
 mod zotero;
 
 use state::AppState;
 use tauri::{AppHandle, Manager, RunEvent};
 
-/// A .qdpx path from the command line (Windows/Linux file association, or a
-/// dev launch with a path appended).
-fn qdpx_from_args(args: &[String]) -> Option<String> {
+/// A .qdpx path from the command line (Windows/Linux file association, or
+/// `magnolia project.qdpx` in a terminal), made absolute against `cwd`, the
+/// folder it was started in: a second launch hands its arguments to the
+/// running Magnolia, whose own folder is somewhere else.
+fn qdpx_from_args(args: &[String], cwd: &std::path::Path) -> Option<String> {
     args.iter()
         .skip(1)
-        .find(|a| a.to_lowercase().ends_with(".qdpx") && std::path::Path::new(a).exists())
-        .cloned()
+        .filter(|a| a.to_lowercase().ends_with(".qdpx"))
+        .map(|a| cwd.join(a))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 fn open_path(app: &AppHandle, path: String) {
@@ -66,10 +75,10 @@ pub fn run() {
     let builder = if automation::active() {
         builder
     } else {
-        builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             // A second launch (e.g. double-clicking another .qdpx on
             // Windows/Linux) hands its arguments to this instance.
-            match qdpx_from_args(&args) {
+            match qdpx_from_args(&args, std::path::Path::new(&cwd)) {
                 Some(path) => open_path(app, path),
                 None => {
                     if let Some(w) = app
@@ -112,6 +121,18 @@ pub fn run() {
             media::handle(ctx.app_handle(), request, responder)
         })
         .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
+        .on_page_load(|webview, payload| {
+            #[cfg(target_os = "linux")]
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                linux::setup_webview(webview);
+            }
+            #[cfg(target_os = "windows")]
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                win32::setup_webview(webview);
+            }
+            #[cfg(target_os = "macos")]
+            let _ = (webview, payload);
+        })
         .invoke_handler(tauri::generate_handler![
             mcp::mcp_reply,
             mcp::mcp_set_enabled,
@@ -168,8 +189,10 @@ pub fn run() {
             commands::drain_queued_events,
             commands::raise_other_windows,
             commands::focus_main_window,
+            commands::quit_app,
             commands::update_panel_visibility,
             commands::flush_complete,
+            commands::close_memo_windows,
             commands::flush_heartbeat,
             commands::flush_cancelled,
             commands::window_title_changed,
@@ -223,6 +246,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
             storage::init(app.handle());
+            // Before anything that might have something to report: until
+            // now log::warn! and friends go nowhere (logging.rs).
+            logging::init(&app.package_info().version.to_string());
             i18n::init_from_preferences(&storage::load_preferences());
             // AI apps on this computer may use Magnolia (Preferences → AI
             // Assistance): listen for them.
@@ -230,13 +256,15 @@ pub fn run() {
                 mcp::set_enabled(app.handle(), true);
             }
             i18n::install_core_translator();
+            windows::listen_for_memo_cancel(app.handle());
             updater::preview_at_launch(app.handle());
             menu::rebuild(app.handle());
             // Launched by double-clicking a project (or with a path argument):
             // skip the welcome screen.
             let args: Vec<String> = std::env::args().collect();
             let early = EARLY_OPENS.lock().unwrap().take().unwrap_or_default();
-            match qdpx_from_args(&args).or_else(|| early.last().cloned()) {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            match qdpx_from_args(&args, &cwd).or_else(|| early.last().cloned()) {
                 Some(path) => open_path(app.handle(), path),
                 None => {
                     // macOS delivers Finder opens as RunEvent::Opened right
@@ -291,14 +319,33 @@ pub fn run() {
         RunEvent::ExitRequested { api, code, .. } => {
             let ui = app.state::<AppState>();
             let quitting = ui.ui.lock().unwrap().is_quitting;
-            if code.is_none() && !quitting {
+            if code.is_none() && (!quitting || updater::installing()) {
                 // The last window closed during main → welcome churn, or on
                 // macOS where apps outlive their windows: stay alive. Real
                 // quits go through windows::quit, which flushes first and
-                // exits with an explicit code.
+                // exits with an explicit code — after installing a
+                // downloaded update, which runs on a thread of its own
+                // once the windows have gone.
                 api.prevent_exit();
             }
         }
+        // Quitting: AI apps can't reach this Magnolia any more, so don't
+        // leave them its address.
+        RunEvent::Exit => mcp::stop_listening(),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_project_argument_is_found_from_the_folder_it_was_given_in() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Study.QDPX"), b"").unwrap();
+        let args = ["magnolia".to_string(), "--flag".to_string(), "Study.QDPX".to_string()];
+        let found = super::qdpx_from_args(&args, dir.path()).unwrap();
+        assert_eq!(std::path::Path::new(&found), dir.path().join("Study.QDPX"));
+        // Not there (relative to some other folder): nothing to open.
+        assert!(super::qdpx_from_args(&args, std::path::Path::new("/nonexistent")).is_none());
+    }
 }

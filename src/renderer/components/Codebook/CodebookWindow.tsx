@@ -4,6 +4,7 @@ import { Markdown, markdownToHtml } from '../Markdown'
 import { MarkdownEditor } from '../MarkdownEditor'
 import { Icon, faChevronDown, faChevronRight } from '../Icon'
 import type { Code, CodebookInitData } from '../../models/types'
+import { noteWindowProject, sendCodebookUpdate } from '../to-main-window'
 import { exportPdfWithHeader, buildPdfDocument, escHtml } from '../../utils/pdf-export'
 import { modKey, isMac } from '../../utils/platform'
 import { useCodeColourPresets } from '../../utils/code-colours'
@@ -14,6 +15,8 @@ import { flattenCodes } from '../../utils/code-tree'
 import type { CodeMenuAction } from '../../models/window-messages'
 import { useTreeKeyboard } from '../../utils/use-tree-keyboard'
 import { keyActivate } from '../../utils/key-activate'
+import { reportExportFailure } from '../../utils/report-export-failure'
+import { errorMessage } from '../../utils/error-message'
 
 /** A row of the code list, drawn exactly like a row of the Codes pane
  *  (CodeTreeItem in CodeBrowser.tsx): chevron slot, colour pip, name,
@@ -404,6 +407,7 @@ export function CodebookWindow() {
   const allCodes = flattenCodes(codes)
 
   const applyInitData = useCallback((initData: CodebookInitData) => {
+    noteWindowProject(initData)
     if (initData.theme !== undefined) {
       document.documentElement.setAttribute('data-theme', initData.theme)
     }
@@ -416,7 +420,7 @@ export function CodebookWindow() {
   }, [])
 
   useEffect(() => {
-    window.api.getCodebookData().then((initData) => {
+    void window.api.getCodebookData().then((initData) => {
       if (initData) applyInitData(initData)
     })
     const unsub = window.api.onCodebookData((initData) => {
@@ -441,7 +445,7 @@ export function CodebookWindow() {
 
   const handleSaveCode = useCallback((guid: string, name: string, color: string, description: string, hotkey: number | undefined) => {
     setCodes((prev) => updateCodeInTree(prev, guid, (c) => ({ ...c, name, color, description, hotkey })))
-    window.api.sendCodebookUpdate('save-code', guid, name, color, description, hotkey)
+    sendCodebookUpdate('save-code', guid, name, color, description, hotkey)
     setEditingCodeGuid(null)
   }, [updateCodeInTree])
 
@@ -450,21 +454,27 @@ export function CodebookWindow() {
     await exportPdfWithHeader(html, t('codebook.title'))
   }, [codes, t])
 
+  // Like the menu's Export and Import Codebook, a file that can't be
+  // written or read says so, rather than nothing.
   const handleExportQdc = useCallback(async () => {
-    await window.api.exportCodebook(codes)
+    await window.api.exportCodebook(codes).catch(reportExportFailure)
   }, [codes])
 
   const handleImportQdc = useCallback(async () => {
-    const imported = await window.api.importCodebook()
+    const imported = await window.api.importCodebook().catch((err: unknown) => {
+      console.error('[import-codebook] failed:', err)
+      void window.api.showMessage(t('merge.readFailed', { error: errorMessage(err) }), 'warning')
+      return null
+    })
     if (imported && imported.length > 0) {
       setCodes((prev) => {
         const existingGuids = new Set(flattenCodes(prev).map((c) => c.guid))
         const newCodes = imported.filter((c) => !existingGuids.has(c.guid))
         return [...prev, ...newCodes]
       })
-      window.api.sendCodebookUpdate('merge-codes', imported)
+      sendCodebookUpdate('merge-codes', imported)
     }
-  }, [])
+  }, [t])
 
   const selectedCode = selectedCodeGuid ? findCode(selectedCodeGuid) : null
 
@@ -497,7 +507,7 @@ export function CodebookWindow() {
                     onEditCode={setEditingCodeGuid}
                     onSelectCode={setSelectedCodeGuid}
                     onContextMenu={(guid, x, y) => setContextMenu({ guid, x, y })}
-                    onRename={(guid, name) => window.api.sendCodebookUpdate('rename-code', guid, name)}
+                    onRename={(guid, name) => sendCodebookUpdate('rename-code', guid, name)}
                     onStopRenaming={() => setRenamingGuid(null)}
                   />
                 ))
@@ -531,7 +541,7 @@ export function CodebookWindow() {
         const guid = contextMenu.guid
         const send = (action: CodeMenuAction) => {
           setContextMenu(null)
-          window.api.sendCodebookUpdate(action, guid)
+          sendCodebookUpdate(action, guid)
         }
         return (
           <>
@@ -556,7 +566,7 @@ export function CodebookWindow() {
       {colourGuid && (() => {
         const code = findCode(colourGuid)
         if (!code) return null
-        const recolor = (color: string) => window.api.sendCodebookUpdate('recolor-code', colourGuid, color)
+        const recolor = (color: string) => sendCodebookUpdate('recolor-code', colourGuid, color)
         return (
           <div className="modal-overlay" onClick={() => setColourGuid(null)} style={{ position: 'fixed' }}>
             <div className="modal" onClick={(e) => e.stopPropagation()} style={{ minWidth: 250 }}>

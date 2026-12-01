@@ -64,6 +64,7 @@
       "copy": "Kopieer",
       "paste": "Plak",
       "selectAll": "Selecteer alles",
+      "fullScreen": "Volledig scherm",
       "codes": "Codes",
       "newCode": "Nieuwe code",
       "codebook": "Codeboek",
@@ -120,6 +121,9 @@
       "unsavedLockedBy": "{{name}} heeft nu de controle over het project",
       "openAnyway": "Toch openen",
       "closeAnyway": "Toch sluiten",
+      "replaceTitle": "‘{{name}}’ bestaat al. Wil je het vervangen?",
+      "replaceMessage": "Er staat al een bestand met dezelfde naam in ‘{{folder}}’. Als je het vervangt, wordt de huidige inhoud overschreven.",
+      "replace": "Vervang",
       "cancel": "Annuleer"
     },
     "import": {
@@ -166,6 +170,7 @@
       "openProject": "Kan het project niet openen: {{detail}}",
       "qdpxNoProject": "Ongeldig QDPX-bestand: project.qde ontbreekt",
       "qdpxUnreadableProject": "Ongeldig QDPX-bestand: project.qde is onleesbaar",
+      "qdpxTextTooLarge": "Dit project bevat op één plek (‘{{entry}}’) meer tekst dan Magnolia kan openen: meer dan 512 MB. Er is niets in het project veranderd.",
       "invalidProjectXml": "Ongeldige project-XML: {{detail}}",
       "notAProject": "Ongeldige project-XML: het hoofdelement is niet <Project>",
       "invalidCodebookXml": "Ongeldige codeboek-XML: {{detail}}",
@@ -192,13 +197,16 @@
         "noText_other": "Magnolia overschrijft “{{file}}” niet: het project heeft {{count}} documenten, maar van geen ervan is de tekst geladen. Meestal betekent dit dat het project niet volledig is geopend, en nu bewaren zou de tekst van de documenten wissen. Open het project opnieuw en zet het terug vanuit een back-up als het probleem blijft.",
         "missingFiles_one": "Magnolia bewaart “{{file}}” niet: de inhoud van {{count}} geïmporteerd document is niet gevonden ({{names}}). Die stond niet in het geheugen, de tijdelijke cache of het bestaande projectbestand, dus nu bewaren zou het leeg bewaren. Importeer het document opnieuw en probeer het nog eens.",
         "missingFiles_other": "Magnolia bewaart “{{file}}” niet: de inhoud van {{count}} geïmporteerde documenten is niet gevonden ({{names}}). Die stond niet in het geheugen, de tijdelijke cache of het bestaande projectbestand, dus nu bewaren zou ze leeg bewaren. Importeer de documenten opnieuw en probeer het nog eens.",
-        "newerFormat": "“{{file}}” is bewaard met een nieuwere versie van Magnolia ({{savedBy}}). Deze versie kan het tonen maar niet bewaren, zodat niets verloren gaat van wat de nieuwere versie heeft toegevoegd. Werk Magnolia bij om aan dit project te werken."
+        "newerFormat": "“{{file}}” is bewaard met een nieuwere versie van Magnolia ({{savedBy}}). Deze versie kan het tonen maar niet bewaren, zodat niets verloren gaat van wat de nieuwere versie heeft toegevoegd. Werk Magnolia bij om aan dit project te werken.",
+        "badGuid": "Magnolia slaat “{{file}}” niet op: het document “{{name}}” heeft een id ({{guid}}) die ontbreekt, ongeldig is of door een ander document wordt gedeeld, dus het kan niet veilig worden opgeslagen. Open het project opnieuw en probeer het nog eens.",
+        "badExtension": "Magnolia slaat “{{file}}” niet op: het document “{{name}}” heeft een bestandstype (“{{ext}}”) dat niet veilig kan worden opgeslagen. Open het project opnieuw en probeer het nog eens."
       },
       "typesetFailed": "Magnolia kon dit document niet in pagina’s opmaken. Sla het opnieuw op in het programma waar het vandaan komt, of sla het op als pdf en importeer die.",
       "save": {
         "noPermission": "Magnolia mag het projectbestand of de map waarin het staat niet wijzigen. Controleer of de map niet vergrendeld of alleen-lezen is, of bewaar een kopie ergens anders.",
         "diskFull": "Er is niet genoeg vrije ruimte op de schijf. Maak ruimte vrij en probeer het opnieuw.",
-        "notFound": "De map van het project is niet te vinden. Misschien is die verplaatst of hernoemd, of staat die op een schijf die niet is aangesloten."
+        "notFound": "De map van het project is niet te vinden. Misschien is die verplaatst of hernoemd, of staat die op een schijf die niet is aangesloten.",
+        "invalidXml": "Magnolia kon dit project niet correct schrijven ({{detail}}), dus “{{file}}” is ongewijzigd gelaten. Meld dit probleem alsjeblieft."
       },
       "caseCategory": "Casus",
       "documentDescription": "Beschrijving van {{name}}",
@@ -288,8 +296,6 @@
     "mergeTitle": "Een ander project met dit project samenvoegen",
     "preferences": "Voorkeuren",
     "updateAvailableTitle": "Er is een nieuwe versie: open Voorkeuren → Updates",
-    "openPreferences": "Voorkeuren openen",
-    "openPreferencesUpdate": "Voorkeuren openen: update beschikbaar",
     "codebook": "Codeboek",
     "logbook": "Logboek",
     "memos": "Memo's",
@@ -303,15 +309,8 @@
     "manualDescription": "Open de gebruikershandleiding van Magnolia in je browser.",
     "licence": "Licentie",
     "licenceAttributions": "Licentie en vermeldingen",
-    "licenceDescription": "De licentie van Magnolia (EUPL-1.2) en de vermeldingen voor meegeleverde bibliotheken.",
     "donate": "Doneren",
     "donateDescription": "Magnolia is gratis, maar het maken ervan kost mij geld. Heb je er iets aan, overweeg dan een donatie om mijn kosten te dekken.",
-    "help": "Help",
-    "analyse": "Analyseren",
-    "analysisTools": "Analysehulpmiddelen",
-    "studio": "Studio",
-    "studioTitle": "Werkruimtepanelen tonen of verbergen",
-    "panels": "Panelen",
     "locked": "Vergrendeld",
     "lockedTitle": "{{name}} werkt sinds {{time}} aan dit bestand: jij hebt geen controle. Klik om het over te nemen.",
     "minimise": "Minimaliseren",
@@ -398,7 +397,8 @@
     "saving": "Bewaren…",
     "clear": "Wissen",
     "discardChanges": "Wijzigingen verwerpen",
-    "createdOn": "Gemaakt op {{date}}"
+    "createdOn": "Gemaakt op {{date}}",
+    "exportFailed": "Het bestand kon niet worden geëxporteerd.\n\n{{detail}}"
   },
   "panel": {
     "popIn": "Terugzetten",
@@ -761,7 +761,10 @@
     "unmute": "Dempen opheffen",
     "volumeDown": "Volume omlaag",
     "volume": "Volume",
-    "volumeUp": "Volume omhoog"
+    "volumeUp": "Volume omhoog",
+    "cantPlay": "Deze opname kan niet worden afgespeeld.",
+    "cantPlayLinux": "Magnolia speelt opnames af met de GStreamer-codecs van je systeem. Installeer ze (op Debian en Ubuntu: gstreamer1.0-libav en gstreamer1.0-plugins-good) en open het document daarna opnieuw.",
+    "cantPlayAppImage": "De AppImage kan alleen de formaten afspelen die erbij zitten. Installeer je Magnolia met het .deb- of .rpm-pakket, dan gebruikt het de codecs van je systeem, die je kunt aanvullen."
   },
   "transcript": {
     "switchToCoding": "Naar codeermodus",
@@ -919,8 +922,7 @@
     "alignLeft": "Links uitlijnen",
     "alignCenter": "Centreren",
     "alignRight": "Rechts uitlijnen",
-    "fontColour": "Tekstkleur",
-    "size": "Grootte"
+    "fontColour": "Tekstkleur"
   },
   "codebook": {
     "title": "Codeboek",
@@ -1328,10 +1330,6 @@
       "support": "Steun Magnolia",
       "aiAssistance": "AI-assistentie"
     },
-    "toolbarStyle": {
-      "ribbon": "Lint",
-      "icons": "Pictogrammen"
-    },
     "theme": {
       "magnolia": "Magnolia",
       "magnoliaDark": "Magnolia donker",
@@ -1341,9 +1339,6 @@
     "themeHeading": "Thema",
     "default": "(standaard)",
     "interfaceScale": "Schaal van de interface",
-    "toolbarStyleHeading": "Stijl van de werkbalk",
-    "colour": "Kleur",
-    "colourful": "Kleurrijke interface",
     "yourName": "Je naam",
     "yourNameText": "Aan je naam herkennen collega's jouw wijzigingen in een project als ze verschillende versies samenvoegen. Je naam wordt in het projectbestand zelf bewaard als jij het als laatste hebt bewerkt.",
     "enterName": "Vul je naam in",
@@ -1386,7 +1381,8 @@
     "supportText1": "Magnolia is vrij en opensource, zonder advertenties, abonnementen of afhankelijkheid van de cloud. Het wordt onafhankelijk gemaakt en onderhouden. Heb je er iets aan in je werk, dan helpt sponsoring van de ontwikkeling om het gratis te houden en betaalt het nieuwe functies, oplossingen en doorlopende ondersteuning.",
     "supportText2": "Je kunt maandelijks sponsoren of een eenmalige bijdrage doen via GitHub Sponsors. De link wordt in je browser geopend.",
     "createdBy": "Magnolia is gemaakt en wordt onderhouden door dr. Cale Davis.",
-    "sponsorOnGithub": "Sponsor Magnolia op GitHub"
+    "sponsorOnGithub": "Sponsor Magnolia op GitHub",
+    "saveFailed": "Magnolia kon je voorkeuren niet bewaren, dus deze wijziging blijft niet behouden de volgende keer dat Magnolia opent.\n\n{{detail}}"
   },
   "app": {
     "report": "Rapport",
@@ -1412,10 +1408,13 @@
     "noCodesInReport": "Codes kunnen niet aan een rapport worden toegevoegd",
     "noQuotesInQuery": "Citaten kunnen niet aan een query worden toegevoegd",
     "noAnalysesInQuery": "Analyses kunnen niet aan een query worden toegevoegd",
-    "projectInfo": "Projectinformatie",
     "progressOf": "{{current}} / {{total}}",
     "dropToImport": "Loslaten om te importeren",
-    "dropToImportHint": "Laat los op een map in Documenten om in die map te importeren"
+    "dropToImportHint": "Laat los op een map in Documenten om in die map te importeren",
+    "otherProjectWindow": "Dat venster hoort bij een project dat niet meer open is, dus wat je erin hebt gedaan, is hier niet toegepast. Sluit het en open het opnieuw vanuit dit project.",
+    "openFailed": "Magnolia kon \"{{name}}\" niet openen: {{error}}",
+    "saveUntitledFirst": "\"{{name}}\" is nog niet bewaard.\n\nWil je het bewaren voordat je verdergaat?",
+    "untitledNotSaved": "het is nog niet als bestand bewaard"
   },
   "analysis": {
     "save": "Analyse bewaren",
@@ -1748,10 +1747,6 @@
     "exportSvg": "Exporteren als SVG",
     "fileName": "relatiekaart",
     "addText": "Tekst toevoegen: klik op het canvas om tekst te plaatsen",
-    "togglePalette": "Palet tonen of verbergen",
-    "popBack": "Terugzetten in het hoofdvenster",
-    "unsavedText": "Deze kaart heeft niet-bewaarde wijzigingen. Wat wil je doen?",
-    "saveTitle": "Relatiekaart bewaren",
     "zoomOut": "Uitzoomen",
     "zoomIn": "Inzoomen",
     "resetZoom": "Terugzetten naar 100%",
@@ -1759,21 +1754,8 @@
     "map": "Kaart",
     "openMemo": "Gekoppelde memo openen",
     "untitledMemo": "Naamloze memo",
-    "none": "Geen",
-    "filterPlaceholder": "Filteren...",
-    "sectionDocuments": "Documenten ({{count}})",
-    "sectionSurveys": "Enquêtes ({{count}})",
     "sectionRespondents": "Respondenten ({{count}})",
     "sectionQuestions": "Vragen ({{count}})",
-    "cells": "Cellen",
-    "sectionCodes": "Codes ({{count}})",
-    "sectionQueries": "Query's ({{count}})",
-    "sectionAnalyses": "Analyses ({{count}})",
-    "sectionMemos": "Memo's ({{count}})",
-    "project": "Project",
-    "unlinked": "Niet gekoppeld",
-    "analysis": "Analyse",
-    "sectionQuotes": "Citaten ({{count}})",
     "empty": "Lege relatiekaart",
     "kind": {
       "document": "DOC",
@@ -1836,7 +1818,7 @@
   },
   "platform": {
     "altClickMac": "⌥-klik",
-    "altClick": "Alt-klik"
+    "shiftClick": "Shift-klik"
   },
   "codedPdf": {
     "fileName": "{{name}} (gecodeerd)",
@@ -2176,15 +2158,14 @@
       "listLabel": "Voorgestelde wijzigingen",
       "viewFocused": "Gericht",
       "viewList": "Lijst",
-      "keyApprove": "R",
-      "keyReject": "E",
+      "keyApprove": "W",
+      "keyReject": "Q",
       "keysMove": "↑ ↓ om te bewegen",
-      "keysList": "↑ ↓ om te bewegen · Spatie om te openen of te sluiten · {{approve}} of Enter om goed te keuren · {{reject}} of Delete om af te wijzen"
+      "keysList": "↑ ↓ om te bewegen · → om in het document te openen · Spatie om te openen of te sluiten",
+      "back": "Terug naar beoordelen"
     },
     "apps": {
-      "intro": "Met een Claude-abonnement kun je Claude Desktop met Magnolia gebruiken, zonder API-sleutel: het leest het geopende project en stelt wijzigingen voor, die je in Magnolia goedkeurt of afwijst. Andere apps die het Model Context Protocol (MCP) ondersteunen, werken ook.",
       "allow": "AI-apps op deze computer Magnolia laten gebruiken",
-      "howProjects": "Per project wordt nog steeds eerst om toestemming gevraagd, in het paneel AI-assistentie van dat project. Daar staat wat een app leest, en de wijzigingen die hij voorstelt wachten in de viewer van AI-assistentie. De app stuurt wat hij leest naar zijn eigen AI-dienst.",
       "addToClaude": "Magnolia toevoegen aan Claude Desktop",
       "added": "Toegevoegd. Sluit Claude Desktop af en open het opnieuw; Magnolia staat dan tussen de connectors.",
       "noClaude": "Claude Desktop is niet geïnstalleerd op deze computer.",
@@ -2192,6 +2173,8 @@
       "addFailed": "Magnolia kon de instellingen van Claude Desktop niet wijzigen ({{detail}}).",
       "otherApps": "Andere apps",
       "otherAppsText": "Voeg dit toe in de instellingen voor MCP-servers van een andere app:"
-    }
+    },
+    "addedBy": "[Toegevoegd door {{app}} op {{date}} om {{time}}]",
+    "codedWithAi": "Gecodeerd met AI-assistentie"
   }
 }
