@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getAuthClient } from '../../sync/auth'
 import { useSyncStore } from '../../sync/sync-store'
 import { useTranslation } from 'react-i18next'
@@ -19,17 +19,27 @@ export function ProjectPicker({ onOpen, onJoin }: Props): JSX.Element {
   const [projects, setProjects] = useState<CloudProjectEntry[]>([])
   const [code, setCode] = useState('')
   const [message, setMessage] = useState('')
-  const refresh = (): void => {
+  const [loading, setLoading] = useState(false)
+  const request = useRef(0)
+  const refresh = useCallback((): void => {
+    if (!accountId) return
+    const current = ++request.current
+    setLoading(true)
     void getAuthClient().then((client) => client.rpc('list_my_projects')).then(({ data, error }) => {
       if (error) throw new Error(error.message)
+      if (current !== request.current) return
       setProjects((data ?? []) as CloudProjectEntry[])
       setMessage('')
-    }).catch((e: unknown) => setMessage(e instanceof Error ? e.message : String(e)))
-  }
-  useEffect(() => {
-    if (accountId) refresh()
-    else { setProjects([]); setMessage('') }
+    }).catch((e: unknown) => {
+      if (current === request.current) setMessage(e instanceof Error ? e.message : String(e))
+    }).finally(() => { if (current === request.current) setLoading(false) })
   }, [accountId])
+  useEffect(() => {
+    const pending = request
+    if (accountId) { setProjects([]); refresh() }
+    else { request.current++; setProjects([]); setMessage(''); setLoading(false) }
+    return () => { pending.current++ }
+  }, [accountId, refresh])
 
   const act = async (fn: () => Promise<void> | void): Promise<void> => {
     setMessage('')
@@ -38,9 +48,12 @@ export function ProjectPicker({ onOpen, onJoin }: Props): JSX.Element {
 
   return (
     <div>
-      <strong style={{ fontSize: 12 }}>{t('sync.myCloudProjects')}</strong>
-      {projects.length === 0 && <p style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{t('sync.noProjects')}</p>}
-      {projects.map((p) => (
+      {accountId && <strong style={{ fontSize: 12 }}>{t('sync.myCloudProjects')}</strong>}
+      {accountId && loading && <div role="status" style={row}>
+        <span className="import-progress-icon import-progress-spinner" aria-hidden="true" />{t('sync.loadingProjects')}
+      </div>}
+      {accountId && !loading && !message && projects.length === 0 && <p style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{t('sync.noProjects')}</p>}
+      {accountId && !loading && projects.map((p) => (
         <div key={p.id} style={row}>
           <span style={{ flex: 1, fontSize: 12 }}>{p.name} <small>({p.role})</small></span>
           <button onClick={() => void act(() => onOpen(p.id))}>{t('sync.open')}</button>

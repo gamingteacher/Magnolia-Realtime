@@ -1483,13 +1483,13 @@ fn welcome_action_now(app: &AppHandle, window: &WebviewWindow, action: &str) -> 
                 });
             if !is_uuid {
                 error_box(
-                    &app,
+                    app,
                     "Unable to open cloud project",
                     "The selected project ID is invalid.",
                 );
             } else {
                 *app.state::<AppState>().pending_connect.lock().unwrap() = Some(id.to_string());
-                windows::open_main(&app);
+                windows::open_main(app);
             }
         }
         "new-project" => {

@@ -102,6 +102,17 @@ export async function listMyProjects(): Promise<CloudProjectEntry[]> {
   return (data ?? []) as CloudProjectEntry[]
 }
 
+export async function renameCloudProject(projectId: string, name: string): Promise<void> {
+  const { error } = await (await getClient()).rpc('rename_project', { p_project: projectId, p_name: name.trim() })
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteCloudProject(projectId: string): Promise<void> {
+  const { error } = await (await getClient()).rpc('delete_project', { p_project: projectId })
+  if (error) throw new Error(error.message)
+  if (useSyncStore.getState().projectId === projectId) await stopSync()
+}
+
 async function fetchRemoteEntities(projectId: string): Promise<SyncEntity[]> {
   const backend = new SupabaseBackend(await getClient(), projectId)
   const latest = new Map<string, SyncEntity>()
@@ -195,6 +206,9 @@ setBinaryListener((g, ref) => { void downloadBinary(g, ref) })
 
 async function loop(): Promise<void> {
   if (running || !engine) return
+  const activeEngine = engine
+  const projectId = useSyncStore.getState().projectId
+  if (!projectId) return
   running = true
   const st = useSyncStore.getState()
   let attempt = 0
@@ -205,27 +219,33 @@ async function loop(): Promise<void> {
       try {
         st.set({ status: 'syncing' })
         // Queue in-progress local edits first so a pull merges them instead of overwriting them.
-        if (useSyncStore.getState().role !== 'viewer') engine.localChanged(snapshotEntities())
-        await engine.pull()
+        if (useSyncStore.getState().role !== 'viewer') activeEngine.localChanged(snapshotEntities())
+        await activeEngine.pull()
+        if (engine !== activeEngine) break
         if (useSyncStore.getState().role === 'viewer') {
-          engine.revertLocal(snapshotEntities())
+          activeEngine.revertLocal(snapshotEntities())
         } else {
           await uploadPendingBinaries()
-          engine.localChanged(snapshotEntities())
-          await engine.flush()
+          if (engine !== activeEngine) break
+          activeEngine.localChanged(snapshotEntities())
+          await activeEngine.flush()
+          if (engine !== activeEngine) break
         }
         attempt = 0
-        persist(useSyncStore.getState().projectId!)
-        st.set({ status: 'synced', pending: engine.pending, lastSyncAt: new Date().toISOString(), error: null, conflicts: [...engine.conflicts] })
+        persist(projectId)
+        st.set({ status: 'synced', pending: activeEngine.pending, lastSyncAt: new Date().toISOString(), error: null, conflicts: [...activeEngine.conflicts] })
       } catch (e: any) {
-        persist(useSyncStore.getState().projectId!)
-        st.set({ status: navigator.onLine ? 'error' : 'offline', error: e?.message ?? String(e), pending: engine.pending })
+        if (engine !== activeEngine) break
+        persist(projectId)
+        st.set({ status: navigator.onLine ? 'error' : 'offline', error: e?.message ?? String(e), pending: activeEngine.pending })
         await new Promise((r) => setTimeout(r, planRetry(attempt++)))
+        if (engine !== activeEngine) break
         dirty = true
       }
-    } while (dirty && engine)
+    } while (dirty && engine === activeEngine)
   } finally {
     running = false
+    if (dirty && engine && engine !== activeEngine) void loop()
   }
 }
 
@@ -268,6 +288,7 @@ export async function startSync(projectId: string): Promise<void> {
   const nameOf = (id: string | null | undefined): string => knownName(id) || 'Another user'
   void loadMembers()
   const applyRemote = (changes: Parameters<typeof applyRemoteToStores>[0]): void => {
+    if (engine !== startedEngine) return
     applyKeepingCaret(changes, authorOf, () => applyRemoteToStores(changes))
     const open = useDocumentStore.getState().viewedDocumentGuid
     const notify = (): void => {
@@ -279,11 +300,14 @@ export async function startSync(projectId: string): Promise<void> {
     if (unknown) void loadMembers().then(notify)
     else notify()
   }
-  engine = new SyncEngine(tracked, {
+  const startedEngine = new SyncEngine(tracked, {
     applyRemote,
     newId: generateGuid,
-    onConflict: (cf) => useNoticeStore.getState().push(noticeForConflict(cf, nameOf(authorOf(cf.kind, cf.guid))))
+    onConflict: (cf) => {
+      if (engine === startedEngine) useNoticeStore.getState().push(noticeForConflict(cf, nameOf(authorOf(cf.kind, cf.guid))))
+    }
   })
+  engine = startedEngine
   const filePath = useProjectStore.getState().filePath
   // Saved sync state belongs to one local file; reusing it for another (e.g. a fresh empty
   // project) would make every cloud item look locally deleted and wipe the cloud project.
@@ -393,10 +417,12 @@ export function syncNow(): void { dirty = true; void loop() }
 
 export async function stopSync(): Promise<void> {
   const fp = useProjectStore.getState().filePath
-  if (fp && useSyncStore.getState().projectId) await window.api.syncDeleteState(linkKey(fp))
+  const hadProject = useSyncStore.getState().projectId !== null
   stopFns.forEach((f) => f())
   stopFns = []
   engine = null
+  clearTimeout(saveTimer)
   useSyncStore.getState().set({ status: 'off', projectId: null, role: null, pending: 0, conflicts: [], presence: [] })
   useNoticeStore.getState().clear()
+  if (fp && hadProject) await window.api.syncDeleteState(linkKey(fp))
 }

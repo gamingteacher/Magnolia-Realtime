@@ -16,12 +16,21 @@ export function AccountPanel(): JSX.Element {
   const [displayName, setDisplayName] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
+    let active = true
+    setLoading(true)
+    setLoadError('')
     void currentUser().then((profile) => {
-      if (profile) setDisplayName(profile.displayName)
-    }).catch((e: unknown) => setMessage(e instanceof Error ? e.message : String(e)))
-  }, [])
+      if (active && profile) setDisplayName(profile.displayName)
+    }).catch((e: unknown) => {
+      if (active) setLoadError(e instanceof Error ? e.message : String(e))
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [loadAttempt])
 
   const run = async (fn: () => Promise<SyncProfile | void>): Promise<void> => {
     setBusy(true)
@@ -36,6 +45,19 @@ export function AccountPanel(): JSX.Element {
       setBusy(false)
     }
   }
+
+  if (loading) return (
+    <div role="status" style={row}>
+      <span className="import-progress-icon import-progress-spinner" aria-hidden="true" />
+      {t('sync.loadingAccount')}
+    </div>
+  )
+
+  if (!account && loadError) return (
+    <div role="status" style={note}>
+      {loadError} <button onClick={() => setLoadAttempt((n) => n + 1)}>{t('sync.retry')}</button>
+    </div>
+  )
 
   if (account) {
     return (

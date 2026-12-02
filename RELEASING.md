@@ -46,6 +46,8 @@ Everyday commands:
 
 The GitHub **Build** workflow (`.github/workflows/build.yml`) compiles and
 tests Windows and Linux on every push. This fork does not build macOS releases.
+Pushing a release tag does not publish a release: use the platform workflows
+below, finish the manifests, and publish the draft only after the builds pass.
 Run `npm ci` with Node.js 24 before committing dependency changes, and commit
 the updated `package-lock.json`; it must include optional packages for both
 platforms.

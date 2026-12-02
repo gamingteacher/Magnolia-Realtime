@@ -4,6 +4,17 @@ All notable changes to Magnolia are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [2.4.0]
+
+### Added
+- Cloud Sync now separates account, connection, and project controls. Owners can manage invites and members, and rename or delete cloud projects.
+- Sync conflicts identify the affected item where possible and show both versions for comparison.
+- This release also includes the upstream 2.3.0 and 2.3.1 improvements described below, including AI Assistance and project safety fixes.
+
+### Changed
+- The launcher keeps account and cloud projects separate from Supabase connection settings, and shows loading indicators while cloud information is retrieved.
+- Existing Cloud Sync databases need the updated setup SQL for project management. Deleting a cloud project removes its database data, but leaves local files and uploaded media in Supabase Storage.
+
 ## [2.3.1]
 
 ### Fixed

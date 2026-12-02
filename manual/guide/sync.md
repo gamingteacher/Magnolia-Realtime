@@ -11,7 +11,7 @@ Project content, account profiles, membership, activity and uploaded media are s
 1. Create a Supabase account and a new project at [supabase.com](https://supabase.com/). The free plan is sufficient for trying Cloud Sync.
 2. In the Supabase project, open **Project Settings → API**. Copy the **Project URL** and the **publishable key** (or legacy **anon/public** key). Never copy the secret or `service_role` key into Magnolia.
 3. Open **Authentication → Providers → Email**. Enable email/password sign-in and turn **Confirm email** off. Magnolia maps usernames to synthetic addresses ending in `@magnolia.sync`, so no email is sent. Turn **Anonymous sign-ins** off; Magnolia uses named accounts.
-4. In Magnolia, open **Preferences → Cloud Sync** (or choose **Sign in / Sync…** on the welcome screen). Enter the Project URL and publishable/anon key, then choose **Save / test connection**.
+4. In Magnolia, open **Preferences → Cloud Sync → Configure cloud sync** (or choose **Sign in / Sync… → Configure cloud sync** on the welcome screen). Enter the Project URL and publishable/anon key, then choose **Save / test connection**.
 5. In Magnolia, select **Copy setup SQL**. In Supabase, open **SQL Editor**, create a query, paste the SQL, and run it. This creates the tables, access policies, database functions, realtime configuration and private `sources` storage bucket used by Magnolia. If you update Magnolia later and its setup SQL changes, run the new SQL again; it is designed to be re-runnable.
 6. Return to Magnolia and test the connection again. A successful connection only checks the Supabase API; the setup SQL must also have been run before account and project actions can work.
 
@@ -19,10 +19,12 @@ Project content, account profiles, membership, activity and uploaded media are s
 
 1. In **Preferences → Cloud Sync** or **Sign in / Sync…**, choose **Create account**. Enter a username, password and display name. Usernames are 3–32 lowercase letters, numbers, dots, underscores or hyphens. You can create an account without an invite.
 2. To upload the open local project, choose **Upload and share this project**. Magnolia creates its cloud project and copies the first editor invite to the clipboard.
-3. To invite someone later, use the **Invites** controls for the connected project. Choose **Editor** or **Viewer**, set an expiry time (up to 90 days), and optionally set a maximum number of uses. Copy the generated code and share it with collaborators. An invite can be used by multiple accounts until it expires, reaches its use limit, or is revoked.
+3. To invite someone later, open **Invites and members** for the connected project. Choose **Editor** or **Viewer**, set an expiry time (up to 90 days), and optionally set a maximum number of uses. Copy the generated code and share it with collaborators. An invite can be used by multiple accounts until it expires, reaches its use limit, or is revoked.
 4. The owner can review invite creation/expiry times and use counts, revoke an invite, change a member's editor/viewer role, or remove a member.
 
 Projects created with the earlier anonymous-only Sync preview are not automatically converted to named accounts. For those unreleased test projects, create a new cloud project from the local project and invite the named accounts.
+
+Owners can rename or permanently delete their database projects under **Manage cloud projects**. Deletion removes shared database content, membership, invites and activity for all collaborators, but does not delete local files or uploaded media in Supabase Storage. Remove unwanted media separately in the Supabase dashboard. Run the current setup SQL again before using these controls on an existing backend.
 
 ## Join or open a cloud project
 

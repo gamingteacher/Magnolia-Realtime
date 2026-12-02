@@ -2,10 +2,13 @@ import { useState } from 'react'
 import { useSyncStore } from './sync-store'
 import { resolveConflict, stopSync, syncNow } from './session'
 import { useTranslation } from 'react-i18next'
+import { useDocumentStore } from '../stores/document-store'
+import { conflictLabel } from './conflict-label'
 
 export function SyncStatusBadge(): JSX.Element | null {
   const { t } = useTranslation()
   const s = useSyncStore()
+  const sources = useDocumentStore((state) => state.sources)
   const [open, setOpen] = useState(false)
   if (s.status === 'off') return null
   const box = {
@@ -31,11 +34,11 @@ export function SyncStatusBadge(): JSX.Element | null {
           </div>
           {s.conflicts.map((c, i) => (
             <div key={i} style={{ borderTop: '1px solid var(--border, #ccc)', padding: '4px 0' }}>
-              <div>{c.kind} {c.guid.slice(0, 8)} — {c.reason}</div>
-              {c.reason === 'text' && (
+              <div>{conflictLabel(c, sources)} — {c.reason}</div>
+              {(c.mine != null || c.theirs != null) && (
                 <details>
                   <summary>{t('sync.compare')}</summary>
-                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 100, overflow: 'auto' }}>{t('sync.mine')}{'\n'}{c.mine?.text}{'\n\n'}{t('sync.theirs')}{'\n'}{c.theirs?.text}</pre>
+                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 200, overflow: 'auto' }}>{t('sync.mine')}{'\n'}{c.reason === 'text' ? c.mine?.text : JSON.stringify(c.mine, null, 2)}{'\n\n'}{t('sync.theirs')}{'\n'}{c.reason === 'text' ? c.theirs?.text : JSON.stringify(c.theirs, null, 2)}</pre>
                 </details>
               )}
               <button onClick={() => resolveConflict(c, 'mine')} disabled={c.reason === 'deleted'}>{t('sync.keepMine')}</button>{' '}

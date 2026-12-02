@@ -1,8 +1,6 @@
 name: Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -57,5 +55,5 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Magnolia Realtime ${{ github.ref_name }}
-          releaseDraft: false
-          uploadUpdaterJson: true
+          releaseDraft: true
+          uploadUpdaterJson: false

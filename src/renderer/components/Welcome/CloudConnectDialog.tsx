@@ -18,14 +18,21 @@ export function CloudConnectDialog({ onClose }: Props): JSX.Element {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [pendingInvite, setPendingInvite] = useState('')
+  const [page, setPage] = useState<'account' | 'configure'>('account')
+  const [loadingConfig, setLoadingConfig] = useState(true)
+  const [configError, setConfigError] = useState('')
+  const [configAttempt, setConfigAttempt] = useState(0)
 
   useEffect(() => {
+    setLoadingConfig(true)
+    setConfigError('')
     void window.api.syncGetConfig().then((config) => {
       setUrl(config.url)
       setSavedUrl(config.url)
       setHasKey(config.hasKey)
-    })
-  }, [])
+    }).catch((e: unknown) => setConfigError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoadingConfig(false))
+  }, [configAttempt])
 
   const saveConfig = async (): Promise<void> => {
     setBusy(true)
@@ -95,6 +102,12 @@ export function CloudConnectDialog({ onClose }: Props): JSX.Element {
           <h2 id="cloud-connect-title" style={{ fontSize: 16, margin: '0 0 12px' }}>{t('sync.dialogTitle')}</h2>
               <button className="secondary" aria-label={t('common.close')} onClick={onClose}>{t('common.close')}</button>
         </div>
+        {loadingConfig ? <div role="status" style={{ display: 'flex', gap: 8 }}>
+          <span className="import-progress-icon import-progress-spinner" aria-hidden="true" />{t('sync.loadingAccount')}
+        </div> : configError ? <div role="status">{configError}{' '}
+          <button onClick={() => setConfigAttempt((n) => n + 1)}>{t('sync.retry')}</button>
+        </div> : page === 'configure' ? <>
+        <button className="secondary" onClick={() => setPage('account')}>{t('sync.back')}</button>
         <p style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
           {t('sync.dialogIntro')}
         </p>
@@ -113,12 +126,17 @@ export function CloudConnectDialog({ onClose }: Props): JSX.Element {
             onClick={(e) => { e.preventDefault(); window.api.sendWelcomeAction('sync-manual') }}
             style={{ alignSelf: 'center', fontSize: 12 }}>{t('sync.whereToFindKey')}</a>
         </div>
-        {message && <p role="status" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{message}</p>}
-        {hasKey && <>
-          <hr style={{ borderColor: 'var(--border-color)', margin: '14px 0' }} />
-          <AccountPanel />
-          <ProjectPicker onOpen={openProject} onJoin={join} />
+        </> : <>
+          <button className="secondary" onClick={() => { setMessage(''); setPage('configure') }}>
+            {t('sync.configureCloudSync')}
+          </button>
+          {hasKey ? <>
+            <hr style={{ borderColor: 'var(--border-color)', margin: '14px 0' }} />
+            <AccountPanel />
+            <ProjectPicker onOpen={openProject} onJoin={join} />
+          </> : <p style={{ fontSize: 12 }}>{t('sync.configureFirst')}</p>}
         </>}
+        {message && <p role="status" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{message}</p>}
       </div>
     </div>
   )

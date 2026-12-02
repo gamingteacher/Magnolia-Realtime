@@ -272,6 +272,24 @@ language sql stable security definer set search_path = public as $$
   order by p.name;
 $$;
 
+create or replace function rename_project(p_project uuid, p_name text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_name is null or length(trim(p_name)) not between 1 and 200 then
+    raise exception 'Project name must be between 1 and 200 characters';
+  end if;
+  update projects set name = trim(p_name)
+    where id = p_project and owner = auth.uid() and is_member(id, array['owner']);
+  if not found then raise exception 'Project not found or forbidden'; end if;
+end $$;
+
+create or replace function delete_project(p_project uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from projects where id = p_project and owner = auth.uid() and is_member(id, array['owner']);
+  if not found then raise exception 'Project not found or forbidden'; end if;
+end $$;
+
 create or replace function list_members(p_project uuid)
 returns table(user_id uuid, username text, display_name text, role text)
 language plpgsql security definer set search_path = public as $$
